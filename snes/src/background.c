@@ -237,7 +237,21 @@ void scene_update(void)
 }
 void stage_video_on(void)
 {
-    u8 blank[32]; memset(blank,0,32); native_copy(blank,0,32);
-    scene_invalidate(); last_x=-100; video_set_layers(TRUE,TRUE);
+    u8 blank[32]; s16 cx=(camera_x+SCREEN_W/2)>>5, cy=(camera_y+SCREEN_H/2)>>5; u16 z=0,i;
+    memset(blank,0,32); native_copy(blank,0,32);
+    scene_invalidate();
+    /* The front-end scenes overwrite the BG metatile cache VRAM. Always
+     * forget those cached patterns and select the zone under the camera:
+     * reusing a previous game's zone_id would keep stale scene tiles. */
+    frames=0; wheel=0; wheel_shown=-1;
+    native_wheel_active=0; native_bg_frame_fallback=0;
+    for(i=0;i<ZONE_COUNT;i++) {
+        const Zone *q=&zones[i];
+        if(cx>=q->x0 && cy>=q->y0 && cx<(s16)(q->x0+q->w) && cy<(s16)(q->y0+q->h)) { z=i; break; }
+    }
+    bg_set_zone(z);
+    zone_scan_x=zone_scan_y=-1;
+    last_x=-100; last_y=-100;
+    video_set_layers(TRUE,TRUE);
 }
 void stage_sprites_on(void) { spr_init(); }
