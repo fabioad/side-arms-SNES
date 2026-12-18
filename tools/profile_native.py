@@ -22,7 +22,7 @@ for _ in range(a.frames):
  r.write('players',255,1,r.layout['invuln']);r.run(1,['B'] if (a.pulse and r.read('frame_counter',4)&3<2) or (a.fire and not a.pulse) else ())
  f=r.read('frame_counter',4)
  if f!=prev:
-  gaps.append(r.frames-last);prev=f;last=r.frames;dma[r.read('native_dma_bytes')]+=1;upload[r.read('tccs_src/sprites.asm_uploads')]+=1
+  gaps.append(r.frames-last);prev=f;last=r.frames;dma[r.read('native_dma_bytes')]+=1;upload[r.read('native_small_uploads')]+=1
  phase=r.read('native_phase',1);phases[phase]+=1
  if phase in (1,2,3,5,6):
   reg=r.snapshot_block(b'REG');pc=(reg[0]<<16)|int.from_bytes(reg[14:16],'big');pc=(pc|0xc00000) if pc>>16<0x40 and pc&0x8000 else pc;idx=bisect.bisect_right(addresses,pc)-1

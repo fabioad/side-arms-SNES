@@ -25,8 +25,8 @@ for case in range(900):
   o=r.addr('oamMemory')&0x1ffff;r.ram[o:o+544]=bytes(544)
   for j in range(4):
    code=960+j;key=code|(5<<11)
-   r.write('native_big_keys',key,2,j*2);r.write('native_big_hint',j+1,1,code);r.write('native_big_attributes',192+j*4|0x3000,2,j*2)
-   r.write('tccs_src/sprites.asm_keys',key,2,j*2);r.write('native_sprite_hint',j+1,1,key);r.write('native_small_attributes',j*2|0x3000,2,j*2)
+   r.write('native_big_keys',key,2,j*2);r.write('native_big_hint',j+1,1,(key^(key>>4)^(key>>8))&4095);r.write('native_big_attributes',128+j*4|0x3000,2,j*2)
+   r.write('native_small_keys',key,2,j*2);r.write('native_sprite_hint',j+1,1,key);r.write('native_small_attributes',j*2|0x3000,2,j*2)
   for pool,size in (('en_small',640),('en_big',360)):
    a=r.addr(pool)&0x1ffff;r.ram[a:a+size]=enemies[:size]
   a=(r.addr('players')&0x1ffff)+pi*284;r.ram[a:a+284]=bytes(284);r.ram[a:a+2]=le(state);r.ram[a+36:a+234]=shots

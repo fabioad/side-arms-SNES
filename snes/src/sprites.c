@@ -1,9 +1,11 @@
 #include "native.h"
 #include "sprites.h"
 #include "gen/assets.h"
-#define SLOTS 48
-#define BIG_SLOTS 12
-static u16 keys[SLOTS],uploads;
+#define SLOTS 32
+#define BIG_SLOTS 24
+u16 native_small_keys[SLOTS],native_small_uploads;
+#define keys native_small_keys
+#define uploads native_small_uploads
 u16 native_small_used[SLOTS];
 #define used native_small_used
 u16 native_spr_stamp,native_spr_count;
@@ -20,7 +22,8 @@ u16 native_big_keys[BIG_SLOTS],native_big_used[BIG_SLOTS];
 #define big_keys native_big_keys
 #define big_used native_big_used
 static u8 big_pal[BIG_SLOTS];
-u8 native_big_hint[2048];
+extern u8 native_big_hint[4096];
+static u16 big_hint_index(u16 key) { return (key ^ (key >> 4) ^ (key >> 8)) & 4095; }
 #define big_hint native_big_hint
 u16 native_big_attributes[BIG_SLOTS];
 #define big_attributes native_big_attributes
@@ -77,7 +80,7 @@ void spr_32_slow(u16 code,u8 col,s16 x,s16 y,u8 f)
     const u8 *src;
     if(x-32<=-32 || x-32>=256 || y<=-32 || y>=224) return;
     key=(code&2047)|((u16)(col&15)<<11);
-    i=big_hint[code&2047];
+    i=big_hint[big_hint_index(key)];
     if(i) { if(big_keys[i-1]==key) slot=i-1; }
     if(slot==0xffff) {
         slot=native_big_find(key);
@@ -91,7 +94,7 @@ void spr_32_slow(u16 code,u8 col,s16 x,s16 y,u8 f)
             if(slot!=0xffff) {
                 big_keys[slot]=key; big_pal[slot]=idx>>15;
                 src=native_offset(spr_big,(u32)((idx&0x7fff)-1)*512);
-                t=192+(slot/4)*64+(slot%4)*4;
+                t=128+(slot/4)*64+(slot%4)*4;
                 big_attributes[slot]=t|((u16)big_pal[slot]<<9)|0x3000;
                 for(i=0;i<4;i++) native_copy(src+i*128,0x6000+(t+i*16)*16,128);
                 uploads+=4;
@@ -99,7 +102,7 @@ void spr_32_slow(u16 code,u8 col,s16 x,s16 y,u8 f)
         }
         if(slot!=0xffff) {
             if(count>=128) { spr_dbg_dropped++; return; }
-            big_used[slot]=stamp; big_hint[code&2047]=slot+1;
+            big_used[slot]=stamp; big_hint[big_hint_index(key)]=slot+1;
             native_obj(count*4,x-32,y,big_attributes[slot]|flip_bits[f&3],1);count++;return;
         }
     }

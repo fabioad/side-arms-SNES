@@ -56,8 +56,13 @@ void par_native_frame(s16 x,s16 y,bool active)
         par_hdma_enabled=0;par_dbg_mode=0;
         if(running) {
             native_copy(snes_stars,0x3000,STAR_TILE_COUNT*16);
-            native_copy(snes_star_map,0x7800,4096);
-            par_map_register=0x79;
+            if(bg_is_enabled()) {
+                native_copy(snes_star_map,0x5000,2048);
+                native_copy(snes_star_map+1024,0x5400,2048);
+                par_map_register=0x51;
+            } else {
+                par_map_register=0x79;
+            }
         }
         running=FALSE; content=-1; return;
     }
@@ -93,17 +98,18 @@ void par_native_frame(s16 x,s16 y,bool active)
         force=TRUE;content=m;par_hdma_enabled=0;
         if(m==2) {
             native_copy(native_star_tiles,0x3000,NATIVE_STAR_BYTES);
-            par_map_register=0x78;
+            par_map_register=0x50;
         } else {
-            par_map_register=0x79;
+            par_map_register=0x51;
             if(m==1) {
                 native_copy(snes_stars,0x3000,STAR_TILE_COUNT*16);
-                native_copy(snes_star_map,0x7800,4096);
+                native_copy(snes_star_map,0x5000,2048);
+                native_copy(snes_star_map+1024,0x5400,2048);
             } else {
                 native_copy(native_far_tiles,0x3000,256);
                 for(i=0;i<1024;i++) column_map[i]=(i/32&3)*4+(i&3)+(5<<10);
-                native_copy(column_map,0x7800,2048);
-                native_copy(column_map,0x7c00,2048);
+                native_copy(column_map,0x5000,2048);
+                native_copy(column_map,0x5400,2048);
             }
         }
     }

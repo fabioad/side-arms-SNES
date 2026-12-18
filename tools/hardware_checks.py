@@ -14,11 +14,11 @@ def check_obj_cache(r):
     # has already been committed to VRAM, so RAM metadata and VRAM agree.
     wait_cache_commit(r)
     v=r.snapshot_block(b'VRA');checked={'cells':0,'composites':0,'largest_source_offset':0}
-    for big,slots in ((False,48),(True,12)):
+    for big,slots in ((False,32),(True,24)):
         prefix='spr_big' if big else 'spr_bank'
         index=(ROOT/f'snes/res/{prefix}_index.bin').read_bytes()
         patterns=(ROOT/f'snes/res/{prefix}.bin').read_bytes()
-        keys='native_big_keys' if big else 'tccs_src/sprites.asm_keys'
+        keys='native_big_keys' if big else 'native_small_keys'
         for slot in range(slots):
             key=r.read(keys,2,slot*2)
             if key==65535:continue
@@ -26,7 +26,7 @@ def check_obj_cache(r):
             if not n:continue # runtime remap fallback is a separate path
             size=512 if big else 128;off=(n-1)*size;expected=patterns[off:off+size]
             if big:
-                t=192+(slot//4)*64+(slot%4)*4
+                t=128+(slot//4)*64+(slot%4)*4
                 actual=b''.join(v[0xc000+(t+y*16)*32:0xc000+(t+y*16)*32+128] for y in range(4))
                 checked['composites']+=1
             else:

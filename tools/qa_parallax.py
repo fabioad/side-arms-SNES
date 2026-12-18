@@ -81,17 +81,17 @@ for i,(name,z,x,y,on,initial) in enumerate(cases):
             line+=n
         assert line==224
     if mode==2:
-        entries=struct.unpack('<1024H',v[0xf000:0xf800])
+        entries=struct.unpack('<1024H',v[0xa000:0xa800])
         for yy in range(224):
             for xx in range(256):
                 e=entries[(yy//8)*32+xx//8];actual=decoded(v,e,xx&7,yy&7)
                 srcx=xx+32;layer=cols[srcx//16];expected=mdpixel(srcx,yy+y*speeds[layer]//16+yoff[layer])
                 assert actual==expected,(name,xx,yy,actual,expected)
     if mode==3:
-        entries=struct.unpack('<2048H',v[0xf000:0x10000])
+        entries=struct.unpack('<2048H',v[0xa000:0xb000])
         assert entries[0]==5<<10 and entries[33]==5<<10|5
         far=(ROOT/'snes/res/native_far_tiles.bin').read_bytes();assert v[0x6000:0x6100]==far
-    if mode==0:assert v[0xf000:0x10000]==(ROOT/'snes/res/snes_star_map.bin').read_bytes()
+    if mode==0:assert v[0xa000:0xb000]==(ROOT/'snes/res/snes_star_map.bin').read_bytes()
     for pal,colors in enumerate(palettes):
         for pen,color in enumerate(colors,1):
             if color:assert r.read('palram',2,(pal*4+pen)*2)==r.read('palram',2,(64+color)*2),('Star/far palette mismatch',name,pal,pen)

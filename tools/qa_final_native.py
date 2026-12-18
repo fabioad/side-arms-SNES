@@ -23,7 +23,7 @@ for case in range(500):
   p.restore(4+slow);a=r.addr('tccs_src/logic/boss_final.asm_f')&0x1ffff;r.ram[a]=1;r.ram[a+2:a+226]=state;r.write('boss_shift',shift&65535);r.write('native_spr_count',0)
   o=r.addr('oamMemory')&0x1ffff;r.ram[o:o+544]=bytes(544)
   for j in range(4):
-   code=960+j;r.write('native_big_keys',code|(5<<11),2,j*2);r.write('native_big_hint',j+1,1,code);r.write('native_big_attributes',192+j*4|0x3000,2,j*2)
+   code=960+j;key=code|(5<<11);r.write('native_big_keys',key,2,j*2);r.write('native_big_hint',j+1,1,(key^(key>>4)^(key>>8))&4095);r.write('native_big_attributes',128+j*4|0x3000,2,j*2)
   p.run();outputs.append((bytes(r.ram[o:o+544]),r.read('native_spr_count')))
  assert outputs[0]==outputs[1],('draw',case)
 result={'rom_sha256':hashlib.sha256((ROOT/'snes/sidearms_md_snes.sfc').read_bytes()).hexdigest(),'cases':1000,'draw_cases':500,'passed':True}

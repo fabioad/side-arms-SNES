@@ -10,6 +10,8 @@
 #include "parallax_native.h"
 #include "native_wheels.h"
 #include "gen/boss_data.h"
+extern const u16 snes_star_map[];
+extern const u8 snes_stars[];
 
 #define SLOTS 47
 static const Zone *zone;
@@ -24,9 +26,14 @@ u16 native_bg_keys[SLOTS],native_bg_used[SLOTS];
 extern u8 native_meta_slot[1024];
 #define meta_slot native_meta_slot
 u16 native_bg_map[2048];
+u16 native_bg_tmp[128];
+u16 native_bg_blocks[SLOTS*16];
+u8 native_bg_block_valid[SLOTS];
+u16 native_bg_vis_count[SLOTS];
+u8 native_bg_native_mode;
 static s16 camera_x,camera_y,last_x=-100,last_y=-100;
 static s16 star_x,star_y;
-static bool enabled=TRUE,stars_on=TRUE,home_mode;
+static bool enabled=TRUE,stars_on=TRUE,home_mode,stage_map;
 static const BgFrames *frames;
 static u16 frame_shown;
 extern s16 native_zone_scan_x,native_zone_scan_y;
@@ -41,6 +48,12 @@ extern volatile u16 native_wheel_active;
 #define wheel native_wheel_current
 #define wheel_shown native_wheel_shown
 volatile u16 bg_partial_updates;
+const u8 *native_bg_zone_tiles;
+const u16 *native_bg_zone_tmpl;
+extern u16 native_bg_arg_x0,native_bg_arg_y0,native_bg_arg_lx,native_bg_arg_ly,native_bg_arg_full;
+
+extern void native_bg_render_fast(void);
+extern u16 native_bg_find_zone(u16 x,u16 y,u16 current);
 
 u16 native_bg_entry_slow(s16 x,s16 y)
 {
@@ -95,6 +108,13 @@ static void render(void)
     u16 e,meta;
     if(last_y!=y0 && last_y!=y0-1 && last_y!=y0+1) full=TRUE;
     stamp++;
+    if(!frames && !variant && !native_bg_frame_fallback) {
+        native_bg_arg_x0=(u16)x0; native_bg_arg_y0=(u16)y0;
+        native_bg_arg_lx=(u16)last_x; native_bg_arg_ly=(u16)last_y;
+        native_bg_arg_full=full?1:0;
+        native_bg_render_fast();
+        return;
+    }
     /* Pin every currently visible pattern before evicting any previous one. */
     for(y=y0;y<=y0+7;y++) for(x=x0;x<=x0+8;x++) {
         e=entry_at(x,y); meta=e&0xfff;
@@ -116,14 +136,18 @@ static void render(void)
         }
     }
 }
-void bg_init(void) { memset(cache_key,255,sizeof(cache_key));wheel=0;wheel_shown=-1;native_wheel_active=0;native_bg_frame_fallback=0;zone_scan_x=zone_scan_y=-1; }
+void bg_init(void) { native_bg_native_mode=0; memset(cache_key,255,sizeof(cache_key)); memset(native_bg_vis_count,0,sizeof(native_bg_vis_count));wheel=0;wheel_shown=-1;native_wheel_active=0;native_bg_frame_fallback=0;zone_scan_x=zone_scan_y=-1; }
 void bg_set_zone(u16 z)
 {
     if(z>=ZONE_COUNT) return;
+    native_bg_native_mode=0;
     variant=home_mode?zone_home[z]:0;
     zone=variant?&variant->z:&zones[z]; zone_id=z;
+    native_bg_zone_tiles=zone->tiles; native_bg_zone_tmpl=zone->tmpl;
     memcpy(native_zone_rect,zone,10);native_zone_map=zone->map;
-    memset(cache_key,255,sizeof(cache_key)); memset(meta_slot,0,sizeof(meta_slot)); pal_load(0,zone->pal,32);
+    memset(cache_key,255,sizeof(cache_key)); memset(meta_slot,0,sizeof(meta_slot));
+    memset(native_bg_block_valid,0,sizeof(native_bg_block_valid)); memset(native_bg_vis_count,0,sizeof(native_bg_vis_count));
+    pal_load(0,zone->pal,32);
     last_x=-100; last_y=-100;
 }
 void bg_set_camera(s16 x,s16 y) { camera_x=x; camera_y=y; }
@@ -173,13 +197,9 @@ void bg_update(void)
     }
     x=(camera_x+160)>>5; y=(camera_y+112)>>5;
     if(!frames) if(x!=zone_scan_x || y!=zone_scan_y) {
-        const Zone *candidate=zones;
         zone_scan_x=x;zone_scan_y=y;
-        for(z=0;z<ZONE_COUNT;z++,candidate++) {
-            if(x<candidate->x0) continue; if(y<candidate->y0) continue;
-            if(x>=candidate->x0+candidate->w) continue; if(y>=candidate->y0+candidate->h) continue;
-            if(z!=zone_id) bg_set_zone(z);break;
-        }
+        z=native_bg_find_zone((u16)x,(u16)y,zone_id);
+        if(z<ZONE_COUNT && z!=zone_id) bg_set_zone(z);
     }
     if(zone && (((camera_x+32)>>5)!=last_x || (camera_y>>5)!=last_y)) {
         render(); last_x=(camera_x+32)>>5; last_y=camera_y>>5;
@@ -190,6 +210,18 @@ void video_set_camera(s16 x,s16 y) { bg_set_camera(x,y); }
 void video_set_layers(bool bg,bool stars)
 {
     bg_enable(bg); stars_on=stars;
+    if(bg) {
+        stage_map=TRUE;
+        if(!home_mode) {
+            native_copy(snes_star_map,0x5000,2048);
+            native_copy(snes_star_map+1024,0x5400,2048);
+        }
+        par_map_register=0x51;
+    } else if(stage_map) {
+        stage_map=FALSE;
+        native_copy(snes_stars,0x3000,STAR_TILE_COUNT*16);
+        par_map_register=0x79;
+    }
     if(bg) bgSetEnable(1); else bgSetDisable(1);
     if(stars) bgSetEnable(2); else bgSetDisable(2);
 }

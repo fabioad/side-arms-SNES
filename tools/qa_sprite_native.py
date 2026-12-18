@@ -13,10 +13,10 @@ for fn in ('spr_16','spr_16_slow','spr_32','spr_32_slow'):
     code+=bytes.fromhex('c2 30 3b 18 69 08 00 1b a9 5a a5 8f 08 ff 7f 28 db');programs.append(code)
 p=Probe(programs);r=p.r;rng=random.Random(161632);emitted=0
 for case in range(1200):
-    big=rng.randrange(2);slot=rng.randrange(12 if big else 48);code=rng.randrange(2048);col=rng.randrange(16)
+    big=rng.randrange(2);slot=rng.randrange(24 if big else 32);code=rng.randrange(2048);col=rng.randrange(16)
     flags=rng.randrange(4);x=rng.randrange(-60,330);y=rng.randrange(-40,250);count=rng.choice([0,1,3,60,127,128])
     stamp=rng.randrange(65536);pal=rng.randrange(2);key=code|(col<<11)
-    tile=192+(slot//4)*64+(slot%4)*4 if big else ((slot&0x38)<<2)|((slot&7)<<1)
+    tile=128+(slot//4)*64+(slot%4)*4 if big else ((slot&0x38)<<2)|((slot&7)<<1)
     attr=tile|(pal<<9)|0x3000;outputs=[]
     for slow in range(2):
         p.restore(big*2+slow)
@@ -24,10 +24,10 @@ for case in range(1200):
         r.write('native_spr_count',count);r.write('native_spr_stamp',stamp);r.write('spr_dbg_dropped',0,4)
         a=r.addr('oamMemory')&0x1ffff;r.ram[a:a+544]=bytes(544)
         if big:
-            r.write('native_big_keys',key,2,slot*2);r.write('native_big_hint',slot+1,1,code)
+            r.write('native_big_keys',key,2,slot*2);r.write('native_big_hint',slot+1,1,(key^(key>>4)^(key>>8))&4095)
             used='native_big_used';attributes='native_big_attributes'
         else:
-            r.write('tccs_src/sprites.asm_keys',key,2,slot*2);r.write('native_sprite_hint',slot+1,1,key)
+            r.write('native_small_keys',key,2,slot*2);r.write('native_sprite_hint',slot+1,1,key)
             used='native_small_used';attributes='native_small_attributes'
         r.write(attributes,attr,2,slot*2);r.write(used,0,2,slot*2)
         p.run();outputs.append((bytes(r.ram[a:a+544]),r.read('native_spr_count'),r.read('spr_dbg_dropped',4),r.read(used,2,slot*2)))

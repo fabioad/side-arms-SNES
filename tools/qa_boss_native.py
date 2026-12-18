@@ -40,8 +40,8 @@ for case in range(500):
   o=r.addr('oamMemory')&0x1ffff;r.ram[o:o+544]=bytes(544)
   for j in range(4):
    code=960+j;key=code|(5<<11)
-   r.write('native_big_keys',key,2,j*2);r.write('native_big_hint',j+1,1,code);r.write('native_big_attributes',192+j*4|0x3000,2,j*2)
-   r.write('tccs_src/sprites.asm_keys',key,2,j*2);r.write('native_sprite_hint',j+1,1,key);r.write('native_small_attributes',j*2|0x3000,2,j*2)
+   r.write('native_big_keys',key,2,j*2);r.write('native_big_hint',j+1,1,(key^(key>>4)^(key>>8))&4095);r.write('native_big_attributes',128+j*4|0x3000,2,j*2)
+   r.write('native_small_keys',key,2,j*2);r.write('native_sprite_hint',j+1,1,key);r.write('native_small_attributes',j*2|0x3000,2,j*2)
   p.run();outputs.append((bytes(r.ram[o:o+544]),r.read('native_spr_count')))
  assert outputs[0]==outputs[1],(case,'projectile OAM differs')
 result={'rom_sha256':hashlib.sha256((ROOT/'snes/sidearms_md_snes.sfc').read_bytes()).hexdigest(),'contact_cases':1000,'projectile_draw_cases':500,'passed':True}

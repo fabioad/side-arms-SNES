@@ -172,13 +172,18 @@ u8 boss_shots(s16 py,s16 px,u8 c,u8 d2,Player **who)
 void bs_reserve(u8 n) { (void)n; }
 void bc_release(void) {}
 void bc_frame(void) {}
-void bc_prefetch(u16 c, u8 p) { (void)c; (void)p; }
+extern void native_big_prefetch(u16 c,u16 p);
+void bc_prefetch(u16 c, u8 p) { native_big_prefetch(c,p); }
 void bc_draw(u16 c,u8 p,s16 x,s16 y) { spr_32(c,p,x,y,0); }
 void bc_draw_resident(u16 c,u8 p,s16 x,s16 y) { spr_32(c,p,x,y,0); }
 static void bs_draw(u16 c,u8 p,s16 x,s16 y) { spr_16(c,p,x,y,0); }
 \n'''+s[b:]
             s=s.replace('static Pj pj[NPJ];','static Pj pj[NPJ];\nvolatile u16 native_pj_live;')
             s=s.replace('static Pj pj[NPJ];','Pj native_pj[NPJ];\n#define pj native_pj')
+            s=s.replace('static s8 pj_new = -1;','s8 native_pj_new = -1;\n#define pj_new native_pj_new',1)
+            if s.count('bool pj_bullet(s16 y, s16 x, u8 dir, u8 bank)\n{')!=1: raise ValueError('pj_bullet source changed')
+            s=s.replace('bool pj_bullet(s16 y, s16 x, u8 dir, u8 bank)\n{','bool native_pj_bullet_slow(s16 y, s16 x, u8 dir, u8 bank)\n{',1)
+
             s=s.replace('void pj_draw(void)','void native_pj_draw_slow(void)')
             s=s.replace('void pj_update(void)\n{', 'void pj_update(void)\n{\n    native_boss_contact_snapshot();')
             s=s.replace('if (p->contact && boss_touch(', 'if (p->contact) if (native_boss_contact_possible) if (boss_touch(')
@@ -194,6 +199,9 @@ static void bs_draw(u16 c,u8 p,s16 x,s16 y) { spr_16(c,p,x,y,0); }
             s+='\nvoid native_pj_bullet_step_slow(Pj *p,u16 lvl) {\n'+bullet+'\n}\n'
             s=s.replace('pj_new = -1; }','pj_new = -1; native_pj_live = 0; }',1)
             s=s.replace('pj[i].kind = kind;', 'pj[i].kind = kind; native_pj_live++;')
+            old_alloc='static Pj *pj_alloc(u8 kind)\n{\n    for (u16 i = 0; i < NPJ; i++)\n        if (!pj[i].kind) { memset(&pj[i], 0, sizeof(Pj)); pj[i].kind = kind; native_pj_live++; pj[i].mate = -1; pj[i].bank = 0xFF; pj_new = i; return &pj[i]; }\n    pj_new = -1;\n    return NULL;\n}'
+            if s.count(old_alloc)!=1: raise ValueError('pj_alloc source changed')
+            s=s.replace(old_alloc,'extern void *native_pj_alloc_fast(u16 kind);\nstatic Pj *native_pj_alloc_slow(u8 kind)\n{\n    for (u16 i = 0; i < NPJ; i++)\n        if (!pj[i].kind) { memset(&pj[i], 0, sizeof(Pj)); pj[i].kind = kind; native_pj_live++; pj[i].mate = -1; pj[i].bank = 0xFF; pj_new = i; return &pj[i]; }\n    pj_new = -1;\n    return NULL;\n}\nstatic Pj *pj_alloc(u8 kind) { return (Pj *)native_pj_alloc_fast(kind); }')
             a=s.index('static void pj_kill(Pj *p)');b=s.index('static void missile_steer',a)
             s=s[:a]+'''static void pj_kill(Pj *p)
 {
@@ -220,6 +228,8 @@ static void bs_draw(u16 c,u8 p,s16 x,s16 y) { spr_16(c,p,x,y,0); }
                 'void native_pj_contact(Pj *p) { if (boss_touch(p->y, p->x, p->e, p->f2, 8, 8)) pj_kill(p); }\n'
                 'extern void native_pj_update(void);\n'
                 'void pj_update(void) { native_pj_update(); }\n')
+            s+='\nextern bool native_pj_bullet_fast(u16 y,u16 x,u16 dir,u16 bank);\nbool pj_bullet(s16 y,s16 x,u8 dir,u8 bank)\n{\n    if (bank != 0xFF) return native_pj_bullet_fast((u16)y,(u16)x,(u16)dir,(u16)bank);\n    return native_pj_bullet_slow(y,x,dir,bank);\n}\n'
+
             for fn in ('pj_update','native_pj_draw_slow'):
                 s=s.replace('void '+fn+'(void)\n{','void '+fn+'(void)\n{\n    if (!native_pj_live) return;')
             s=s.replace('for (u16 k = 0; k < NPJ; k++) {\n        Pj *p = &pj[k];',
@@ -229,6 +239,27 @@ static void bs_draw(u16 c,u8 p,s16 x,s16 y) { spr_16(c,p,x,y,0); }
             s=s[:a]+s[b:]  # bc_release is empty in the native backend.
             s=s.replace('for (u16 i = 0; i < 2; i++) {\n        Player *p = &players[i];',
                         'Player *p=players;\n    for (u16 i = 0; i < 2; i++,p++) {')
+        if p.name=='boss_sprite.c':
+            old_reset='void sboss_reset(void) { memset(&b, 0, sizeof(b)); }'
+            if s.count(old_reset)!=1: raise ValueError('sboss_reset source changed')
+            s=s.replace(old_reset,'extern void native_prefetch_reset(void);\nvoid sboss_reset(void) { memset(&b, 0, sizeof(b)); native_prefetch_reset(); }',1)
+            if s.count('    weapons_update();')!=1: raise ValueError('sboss_update weapons site changed')
+            s=s.replace('    weapons_update();','    if (b.prefetch >= 24) native_boss_prefetch_small();\n    weapons_update();',1)
+            s=s.replace('#include "boss_int.h"','#include "boss_int.h"\nextern void native_boss_prefetch_small(void);',1)
+            old='''void sboss_draw(void)
+{
+    if (!b.on || b.colour == 15) return;
+    s16 x = to_gx(b.x), y = to_gy(b.y);
+    for (u16 k = 0; k < 8; k++)                     /* 8x4 cells = 4x2 blocks of 2x2 */
+        bc_draw_resident(CODE[b.type] + 16 * (k >> 2) + 2 * (k & 3), b.colour, x + 32 * (k & 3), y + 32 * (k >> 2));
+}'''
+            new='''extern void native_sboss_draw(const void *b);
+void sboss_draw(void)
+{
+    if (b.on) { if (b.colour != 15) native_sboss_draw(&b); }
+}'''
+            if s.count(old)!=1:raise ValueError('sboss_draw source changed')
+            s=s.replace(old,new)
         if p.name=='boss_final.c':
             a=s.index('void fboss_draw(void)');b=s.index('/* ======================================================================= ending',a)
             reference=s[a:b].replace('void fboss_draw(void)','void native_final_draw_slow(void)',1)
@@ -279,6 +310,15 @@ extern void native_final_move(Seg *s);
         if p.name=='enemy_ground.c':
             s=s.replace('b->next = en_bullet_dirs[speed_level() - 3][en_aim(e) & 31];','{ u16 speed = speed_level() - 3; u16 heading = en_aim(e) & 31; b->next = en_bullet_dirs[speed][heading]; }')
         if p.name=='enemies.c':
+            s=s.replace('static u8 bullets_live;     /* live category-0 objects ($E400) */',
+                        'u8 native_bullets_live;\n#define bullets_live native_bullets_live')
+            s=s.replace('static u8 pending_letter;   /* item letter for the next carrier ($E048) */',
+                        'u8 native_pending_letter;\n#define pending_letter native_pending_letter')
+            old_spawn='void enemy_spawn_event(u16 section, u16 index)\n{\n    if (!en_dbg_mute) spawn_event(section, index);\n}'
+            if s.count(old_spawn)!=1:raise ValueError('enemy_spawn_event source changed')
+            s=s.replace(old_spawn,'extern bool native_spawn_event_fast(u16 section, u16 index);\nvoid enemy_spawn_event(u16 section, u16 index)\n{\n    if (!en_dbg_mute) { if (!native_spawn_event_fast(section, index)) spawn_event(section, index); }\n}')
+            if s.count('void enemies_draw(void)')!=1:raise ValueError('enemies_draw source changed')
+            s=s.replace('void enemies_draw(void)','void native_enemies_draw_slow(void)')
             s=s.replace('static void update_all(void);','extern void native_enemy_pool(Enemy *base,u16 count,bool big);\nstatic void update_all(void);')
             for pool,count,big in [('SMALL','N_SMALL','FALSE'),('BIG','N_BIG','TRUE'),('ITEM','N_ITEM','FALSE')]:
                 s=s.replace('if (n_live[EP_'+pool+']) for (e = en_'+pool.lower()+'; e < en_'+pool.lower()+' + '+count+'; e++) if (e->live) update(e, '+big+');','if (n_live[EP_'+pool+']) native_enemy_pool(en_'+pool.lower()+','+count+','+big+');')
@@ -380,6 +420,41 @@ static bool overloaded(void)
                         'if (n_live[EP_BIG]) { draw_big(2); draw_big(3); }')
             s=s.replace('for (u16 k = 0; k < 7; k++) {\n        draw_big',
                         'if (n_live[EP_BIG]) for (u16 k = 0; k < 7; k++) {\n        draw_big')
+        if p.name=='combined.c':
+            if s.count('static Seq seq;')!=1:raise ValueError('combined seq source changed')
+            s=s.replace('static Seq seq;','Seq native_combine_seq;\n#define seq native_combine_seq')
+        if p.name=='fx.c':
+            old='static u16 fx_live;         /* explosions running (skip the loops when none) */'
+            if s.count(old)!=1:raise ValueError('fx_live source changed')
+            s=s.replace(old,'u16 native_fx_live;\n#define fx_live native_fx_live')
+        if p.name=='enemies.c':
+            old='''static s16 last_sx, last_sy;    /* camera and scroll direction at the end of the last update */
+static s8 last_dir_x, last_dir_y;
+static u8 n_live[3];        /* live objects per pool */'''
+            new='''s16 native_en_last_sx, native_en_last_sy;
+s8 native_en_last_dir_x, native_en_last_dir_y;
+u8 native_n_live[3];
+#define last_sx native_en_last_sx
+#define last_sy native_en_last_sy
+#define last_dir_x native_en_last_dir_x
+#define last_dir_y native_en_last_dir_y
+#define n_live native_n_live'''
+            if s.count(old)!=1:raise ValueError('enemies state source changed')
+            s=s.replace(old,new)
+            old='''static void choose_target(void)
+{
+    if (++en_target_tick & 7) return;
+'''
+            new='''void native_choose_target_due(void);
+static void choose_target(void) { if (++en_target_tick & 7) return; native_choose_target_due(); }
+void native_choose_target_due(void)
+{
+'''
+            if s.count(old)!=1:raise ValueError('choose_target source changed')
+            s=s.replace(old,new)
+            old='void enemies_update(void)\n{'
+            if s.count(old)!=1:raise ValueError('enemies_update source changed')
+            s=s.replace(old,'void native_enemies_update_slow(void)\n{')
         if p.name=='player.c':
             # The native renderer shows MD x=32..287. A 32px body must
             # therefore keep its logical left edge within x=32..256.
@@ -388,6 +463,30 @@ static bool overloaded(void)
                             ('#define CRUSH_X (-16)','#define CRUSH_X MIN_X')):
                 if s.count(old)!=1:raise ValueError('Player bounds source changed: '+old)
                 s=s.replace(old,new)
+            old='''static void update_all(void);
+void players_update(void)
+{
+    u16 v0 = GET_VCOUNTER;
+    update_all();
+    prof_player[0] = lines_since(v0);
+}
+
+static void update_all(void)'''
+            new='''extern void native_players_update(void);
+void native_update_all_slow(void);
+void players_update(void)
+{
+    u16 v0 = GET_VCOUNTER;
+    native_players_update();
+    prof_player[0] = lines_since(v0);
+}
+
+void native_update_all_slow(void)'''
+            if s.count(old)!=1:raise ValueError('Player update source changed')
+            s=s.replace(old,new)
+            old='void players_draw(void)'
+            if s.count(old)!=1:raise ValueError('players_draw source changed')
+            s=s.replace(old,'void native_players_draw_slow(void)')
         if p.name=='level.c':
             s=s.replace('bool terrain_solid(s16 wx, s16 wy)', 'bool native_terrain_solid_slow(s16 wx, s16 wy)')
         if p.name=='weapons.c':
@@ -447,8 +546,7 @@ static void menu_draw(void) { for(u16 i=0;i<n_items;i++) menu_draw_row(i); }
             s=s.replace('u16 who = (p1 & (BUTTON_START | BUTTON_A | BUTTON_C)) || !p2 ? 0 : 1;',
                         'u16 who = 0;\n    if (p2) { if (!(p1 & (BUTTON_START | BUTTON_A | BUTTON_C))) who = 1; }')
         if p.name=='flow_game.c':
-            s=s.replace('    HudPanel hp;\n    memset(&hp, 0, sizeof(hp));', '''    static HudPanel hp;
-    static u8 panel_valid, panel_st[2];
+            s=s.replace('    HudPanel hp;\n    memset(&hp, 0, sizeof(hp));', '''    if (native_game_panel_fast()) return;
     u16 bars=boss_hud.active?boss_hud.bars:0;
     if(game_active) {
         bool simple=TRUE;
@@ -466,6 +564,17 @@ static void menu_draw(void) { for(u16 i=0;i<n_items;i++) menu_draw_row(i); }
             s=s.replace('for (u16 i = 0; i < 2; i++) player_flow(i);','player_flow(0); player_flow(1);')
             s=s.replace('for (u16 i = 0; i < 2; i++)\n            if (players[i].score > hi_score) hi_score = players[i].score;',
                         '{ if(players[0].score>hi_score) hi_score=players[0].score; if(players[1].score>hi_score) hi_score=players[1].score; }')
+            for old,new in (('static PFlow pf[2];','PFlow native_pf[2];\n#define pf native_pf'),
+                            ('static bool game_active;','bool native_game_active;\n#define game_active native_game_active'),
+                            ('static bool stage_running;','bool native_stage_running;\n#define stage_running native_stage_running'),
+                            ('static void players_flow(void)','void native_players_flow_slow(void)'),
+                            ('#include "boss.h"','#include "boss.h"\nextern void native_players_flow(void);'),
+                            ('    players_flow();','    native_players_flow();')):
+                if old=='    players_flow();':
+                    if s.count(old)!=2:raise ValueError('players_flow call count')
+                elif s.count(old)!=1:raise ValueError('flow_game source changed: '+old)
+                s=s.replace(old,new)
+            s=s.replace('#include "boss.h"','#include "boss.h"\nextern u8 native_game_panel_fast(void);\nHudPanel native_panel_hp;\nu8 native_panel_valid, native_panel_st[2];\n#define hp native_panel_hp\n#define panel_valid native_panel_valid\n#define panel_st native_panel_st',1)
         if p.name=='flow.c':
             # 816-tcc miscompiles the compound while condition: i <= 0
             # branches into the shift body, copying before ranking[].

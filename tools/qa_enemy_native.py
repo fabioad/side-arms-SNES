@@ -14,7 +14,7 @@ terrain=s['terrain']&0x3fffff
 solid=next(i for i in range(65536) if raw[terrain+i//8] & (128>>(i&7)))
 blocked=0
 regions=[('en_big',360),('en_small',640),('en_item',320),('players',r.layout['player_size']*2),('combined',1),('combined_hp',1),
-         ('native_enemy_cont',1),('tccs_src/logic/enemies.asm_n_live',3),('enemy_spawned',2)]
+         ('native_enemy_cont',1),('native_n_live',3),('enemy_spawned',2)]
 def snapshot():
     return {name:bytes(r.ram[(r.addr(name)&0x1ffff):(r.addr(name)&0x1ffff)+n]) for name,n in regions}
 for case in range(1000):

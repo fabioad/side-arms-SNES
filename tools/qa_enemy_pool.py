@@ -14,7 +14,7 @@ for big in range(2):
         b+=b'\xaf'+le(ptr,3)+bytes.fromhex('29 ff 00 f0')+bytes([len(body)])+body
     codes.append(b+end)
 p=Probe(codes);r=p.r;rng=random.Random(3340)
-regions=[('en_big',360),('en_small',640),('en_item',320),('players',568),('enemy_spawned',2),('tccs_src/logic/enemies.asm_n_live',3)]
+regions=[('en_big',360),('en_small',640),('en_item',320),('players',568),('enemy_spawned',2),('native_n_live',3)]
 for case in range(300):
     big=case&1;pool=bytearray(120)
     for k in range(3):

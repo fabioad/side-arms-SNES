@@ -17,7 +17,7 @@ assert r.read('players',2)==1 and r.read('players',2,size)==1
 r.write('en_dbg_mute',1,1)
 for name,n in [('en_small',16),('en_big',9),('en_item',8)]:
     for i in range(n):r.write(name,0,1,i*40)
-r.write('tccs_src/logic/enemies.asm_n_live',0,3);r.write('tccs_src/logic/enemies.asm_bullets_live',0,1)
+r.write('native_n_live',0,3);r.write('native_bullets_live',0,1)
 def protect():
     for i in range(2):
         o=i*size;r.write('players',255,1,o+r.layout['invuln']);r.write('players',2,1,o+entry)
