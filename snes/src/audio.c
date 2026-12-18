@@ -11,13 +11,14 @@ static u8 pending,last_module=0xff,fx_queue[16],fx_count;
 #define MODULE_INDEX   (last_module&0x1f)
 #define ONESHOT_STATE  ((last_module>>5)&3)
 #define SET_ONESHOT(v) (last_module=(last_module&0x9f)|(((u8)(v))<<5))
-/* Which optional effects follow the 7 resident ones (slots 0-6). One byte:
- * bank $7E's port_bss has no room for more. spcLoadEffect numbers slots in
- * load order from 0 after every module load. */
-enum { EXTRA_NONE, EXTRA_INTRO, EXTRA_CONTINUE };
-#define SLOT_INTRO     7   /* sfx0C (sample 6) */
-#define SLOT_NAME      8   /* sfx0D (sample 8) */
-#define SLOT_CONTINUE  7   /* sfx0E (sample 9) */
+/* Which optional effects follow the resident ones. One byte: bank $7E's
+ * port_bss has no room for more. spcLoadEffect numbers slots in load order
+ * from 0 after every module load. */
+enum { EXTRA_NONE, EXTRA_INTRO, EXTRA_GAME };
+#define SLOT_INTRO     6   /* sfx0C (sample 6), intro loadout only */
+#define SLOT_NAME      7   /* sfx0D (sample 8), intro loadout only */
+#define SLOT_CONTINUE  7   /* sfx0E (sample 9), game loadout */
+#define SLOT_RESPAWN   8   /* sfx09 (sample 10), both loadouts */
 static u8 extra_fx;
 volatile u16 audio_step;
 volatile u16 audio_budget_rejected;
@@ -36,20 +37,30 @@ static void flush_messages(void)
     }
     audio_flush_timeouts++;audio_faulted=TRUE;
 }
-/* Samples 0-5 and 7 are resident (slots 0-6). The intro music also gets sfx0C
- * (slot 7) and sfx0D (slot 8, name entry); other modules get sfx0E (CONTINUE,
- * slot 7) when module + effects leave room for it in ARAM. */
+/* Samples 0-5 and 7 are resident (slots 0-6). The intro loadout skips sfx1D
+ * (sample 3) to fit sfx0C (slot 6), sfx0D (slot 7, name entry) and sfx09
+ * (slot 8); other modules get sfx0E (CONTINUE, slot 7) and sfx09 (slot 8)
+ * when module + effects leave room for both in ARAM. */
 static void load_effects(bool intro,u16 module_bytes)
 {
     u16 j;
     extra_fx=EXTRA_NONE;
-    for(j=0;j<6;j++) { audio_step=0x200+j;spcLoadEffect(j);WaitForVBlank(); }
-    audio_step=0x207;spcLoadEffect(7);WaitForVBlank();
     if(intro) {
+        for(j=0;j<3;j++) { audio_step=0x200+j;spcLoadEffect(j);WaitForVBlank(); }
+        for(j=4;j<6;j++) { audio_step=0x200+j;spcLoadEffect(j);WaitForVBlank(); }
+        audio_step=0x207;spcLoadEffect(7);WaitForVBlank();
         audio_step=0x206;spcLoadEffect(6);WaitForVBlank();
-        audio_step=0x208;spcLoadEffect(8);WaitForVBlank();extra_fx=EXTRA_INTRO;
-    } else if(module_bytes<=NATIVE_MUSIC_LIMIT-NATIVE_EFFECT_BYTES-NATIVE_CONTINUE_BYTES) {
-        audio_step=0x209;spcLoadEffect(9);WaitForVBlank();extra_fx=EXTRA_CONTINUE;
+        audio_step=0x208;spcLoadEffect(8);WaitForVBlank();
+        audio_step=0x20a;spcLoadEffect(10);WaitForVBlank();
+        extra_fx=EXTRA_INTRO;
+    } else {
+        for(j=0;j<6;j++) { audio_step=0x200+j;spcLoadEffect(j);WaitForVBlank(); }
+        audio_step=0x207;spcLoadEffect(7);WaitForVBlank();
+        if(module_bytes<=NATIVE_MUSIC_LIMIT-NATIVE_EFFECT_BYTES-NATIVE_CONTINUE_BYTES-NATIVE_RESPAWN_BYTES) {
+            audio_step=0x209;spcLoadEffect(9);WaitForVBlank();
+            audio_step=0x20a;spcLoadEffect(10);WaitForVBlank();
+            extra_fx=EXTRA_GAME;
+        }
     }
 }
 void z80_idle(void) {}
@@ -75,16 +86,30 @@ void sound_command(u8 cmd)
 }
 static void effect(u8 cmd)
 {
-    u8 i=0,pitch=2;
+    u8 i=0,pitch=2;   /* i = soundbank sample index, mapped to its slot below */
     if(cmd==2) i=5;
     else if(cmd==4 || cmd==0x11 || cmd==0x12 || cmd==0x14 || cmd==0x15 || cmd==0x17) i=1;
-    else if(cmd==5) i=6;
+    else if(cmd==5) i=7;
     else if(cmd==0xf) i=2;
     else if(cmd==0x1d) i=3;
     else if(cmd==0x13) i=4;
-    else if(cmd==0x0c) { if(extra_fx!=EXTRA_INTRO) return;i=SLOT_INTRO;pitch=1; }
-    else if(cmd==0x0d) { if(extra_fx!=EXTRA_INTRO) return;i=SLOT_NAME;pitch=1; }
-    else if(cmd==0x0e) { if(extra_fx!=EXTRA_CONTINUE) return;i=SLOT_CONTINUE;pitch=1; }
+    else if(cmd==0x0c) { if(extra_fx!=EXTRA_INTRO) return;i=6;pitch=1; }
+    else if(cmd==0x0d) { if(extra_fx!=EXTRA_INTRO) return;i=8;pitch=1; }
+    else if(cmd==0x0e) { if(extra_fx!=EXTRA_GAME) return;i=9;pitch=1; }
+    else if(cmd==0x09) { if(extra_fx==EXTRA_NONE) return;i=10;pitch=1; }
+    if(extra_fx==EXTRA_INTRO) {
+        if(i==3) return;
+        if(i==4) i=3;
+        else if(i==5) i=4;
+        else if(i==7) i=5;
+        else if(i==6) i=SLOT_INTRO;
+        else if(i==8) i=SLOT_NAME;
+        else if(i==10) i=SLOT_RESPAWN;
+    } else {
+        if(i==7) i=6;
+        else if(i==9) i=SLOT_CONTINUE;
+        else if(i==10) i=SLOT_RESPAWN;
+    }
     spcEffect(pitch,i,0xc8);
 }
 void native_audio_frame(void)
@@ -95,7 +120,8 @@ void native_audio_frame(void)
         audio_last_command=pending;
         SET_ONESHOT(pending==0x2a || pending==0x3b);
         for(i=0;i<sizeof(commands);i++) if(commands[i]==pending) {
-            intro=pending==0x20;need=NATIVE_EFFECT_BYTES+(intro?NATIVE_INTRO_BYTES+NATIVE_NAME_BYTES:0);
+            intro=pending==0x20;
+            need=intro?(NATIVE_EFFECT_BYTES-NATIVE_1D_BYTES+NATIVE_INTRO_BYTES+NATIVE_NAME_BYTES+NATIVE_RESPAWN_BYTES):NATIVE_EFFECT_BYTES;
             if(native_music_bytes[i+1]>NATIVE_MUSIC_LIMIT-need) {
                 audio_step=0x500+pending;audio_budget_rejected++;spcStop();break;
             }
