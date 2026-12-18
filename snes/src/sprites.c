@@ -3,6 +3,8 @@
 #include "gen/assets.h"
 #define SLOTS 32
 #define BIG_SLOTS 24
+#define STAR_MAP_SLOT 16        /* first big slot overlapping VRAM $7800 */
+extern u16 par_map_register;
 u16 native_small_keys[SLOTS],native_small_uploads;
 #define keys native_small_keys
 #define uploads native_small_uploads
@@ -85,6 +87,9 @@ void spr_32_slow(u16 code,u8 col,s16 x,s16 y,u8 f)
     if(slot==0xffff) {
         slot=native_big_find(key);
     }
+    /* Slots 16..23 (OBJ tiles 384..511, VRAM $7800) hold BG3's star map when
+     * no stage is shown; patterns cached there during a stage are gone. */
+    if(slot!=0xffff && slot>=STAR_MAP_SLOT && (par_map_register&0xff)==0x79) { big_keys[slot]=0xffff; slot=0xffff; }
     idx=1;
     if(slot==0xffff) idx=spr_big_index[key];
     if(!(idx&0x7fff)) { if(native_big_missing_count<256) native_big_missing_keys[native_big_missing_count++]=key; }

@@ -61,6 +61,7 @@ void par_native_frame(s16 x,s16 y,bool active)
                 native_copy(snes_star_map+1024,0x5400,2048);
                 par_map_register=0x51;
             } else {
+                native_copy(snes_star_map,0x7800,4096);  /* shared with OBJ tiles 384..511 */
                 par_map_register=0x79;
             }
         }

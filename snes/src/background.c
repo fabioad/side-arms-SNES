@@ -221,6 +221,8 @@ void video_set_layers(bool bg,bool stars)
     } else if(stage_map) {
         stage_map=FALSE;
         native_copy(snes_stars,0x3000,STAR_TILE_COUNT*16);
+        /* $7800 doubles as OBJ tiles 384..511 while a stage is shown. */
+        native_copy(snes_star_map,0x7800,4096);
         par_map_register=0x79;
     }
     if(bg) bgSetEnable(1); else bgSetDisable(1);

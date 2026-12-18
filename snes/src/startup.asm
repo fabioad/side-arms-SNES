@@ -4201,7 +4201,16 @@ native_big_lru:
 native_big_lru_next:
     inx
     inx
-    cpx #48
+    ; Slots 16-23 use OBJ tiles 384-511 (VRAM $7800-$7FFF), which is BG3's
+    ; star map whenever no stage is shown ($2109 = $79): keep them free then.
+    lda.l par_map_register
+    and #$00ff
+    cmp #$0079
+    bne +
+    cpx #32
+    bcc native_big_lru
+    bra native_big_lru_done
++   cpx #48
     bcc native_big_lru
     bra native_big_lru_done
 native_big_empty:
