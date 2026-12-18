@@ -54,6 +54,7 @@ extern u16 native_bg_arg_x0,native_bg_arg_y0,native_bg_arg_lx,native_bg_arg_ly,n
 
 extern void native_bg_render_fast(void);
 extern u16 native_bg_find_zone(u16 x,u16 y,u16 current);
+extern u16 native_bg_next_slot;
 
 u16 native_bg_entry_slow(s16 x,s16 y)
 {
@@ -136,7 +137,7 @@ static void render(void)
         }
     }
 }
-void bg_init(void) { native_bg_native_mode=0; memset(cache_key,255,sizeof(cache_key)); memset(native_bg_vis_count,0,sizeof(native_bg_vis_count));wheel=0;wheel_shown=-1;native_wheel_active=0;native_bg_frame_fallback=0;zone_scan_x=zone_scan_y=-1; }
+void bg_init(void) { native_bg_native_mode=0; native_bg_next_slot=0; memset(cache_key,255,sizeof(cache_key)); memset(native_bg_vis_count,0,sizeof(native_bg_vis_count));wheel=0;wheel_shown=-1;native_wheel_active=0;native_bg_frame_fallback=0;zone_scan_x=zone_scan_y=-1; }
 void bg_set_zone(u16 z)
 {
     if(z>=ZONE_COUNT) return;

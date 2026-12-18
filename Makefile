@@ -76,6 +76,8 @@ check-native: all
 	$(PYTHON) -u tools/qa_enemy_native.py
 	$(PYTHON) -u tools/qa_sprite_native.py
 	$(PYTHON) -u tools/qa_sprite_cache.py
+	$(PYTHON) -u tools/qa_palette_native.py
+	$(PYTHON) -u tools/qa_stage_start.py
 	$(PYTHON) -u tools/qa_memory_native.py
 	$(PYTHON) -u tools/qa_dma_native.py
 	$(PYTHON) -u tools/qa_bg_native.py

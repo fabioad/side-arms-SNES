@@ -1800,8 +1800,7 @@ native_pal_load:
     sta.b tcc__r3          ; byte offset for index
     lda 15,s
     sta.b tcc__r4          ; count
-    lda.b tcc__r3
-    tay                    ; source byte offset
+    ldy #0                 ; cols already points at element 0
 native_pal_loop:
     lda [tcc__r1],y        ; c
     sta.b tcc__r0
@@ -6585,7 +6584,11 @@ native_bg_slot_miss:
     lda.l native_bg_stamp
     sta.b tcc__r3
     lda.l native_bg_next_slot
-    tax
+    and #$fffe             ; even word index into the 47-slot tables
+    cmp #94
+    bcc +
+    lda #0                 ; uninitialised or stale: restart the scan
++   tax
     lda #47
     sta.b tcc__r1
 native_bg_slot_free_scan:
@@ -8062,24 +8065,9 @@ native_gp_bars_ready:
     beq +
     brl native_gp_not_fast
 +
-    sep #$20
-    lda #1
-    pha
-    rep #$20
-    pea :native_panel_hp
-    lda #native_panel_hp
-    pha
-    jsl native_panel_probe
-    rep #$30
-    tsa
-    clc
-    adc #5
-    tas
-    lda.b tcc__r0
-    and #255
-    bne +
-    brl native_gp_handled
-+
+    ; hud_panel() runs native_panel_probe itself; probing here first would
+    ; consume the change (the probe refreshes its snapshot) and the score
+    ; and other panel updates would never be drawn.
     pea :native_panel_hp
     lda #native_panel_hp
     pha
@@ -8501,8 +8489,7 @@ native_bg_render_full_y:
     lda.b tcc__r3
     sta.l $004203
     rep #$20
-    lda.l $004216
-    asl a
+    lda.l $004216          ; entry index; doubled once after adding x below
     sta.l native_bg_full_row_off
     lda #1
     sta.l native_bg_full_row_valid
@@ -11210,7 +11197,7 @@ native_sp_place_init:
     lda [tcc__r1],y
     ldy #14
     sta [tcc__r4],y
-    ldy #28
+    ldy #29                ; EnemyInit.wall (28 is .pool)
     sep #$20
     lda [tcc__r1],y
     ldy #32

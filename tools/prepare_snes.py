@@ -589,6 +589,13 @@ static void menu_draw(void) { for(u16 i=0;i<n_items;i++) menu_draw_row(i); }
                 data=planar(data)
                 return m[1]+'{'+','.join('0x%02x'%v for v in data)+'};'
             s=re.sub(r'(static const u8 \w+_tiles\[\d+\]\s*=\s*)\{(.*?)\};',wheel_tiles,s,flags=re.S)
+        # The Mega Drive sources guard optional (weak) modules with `if (f) f()`.
+        # Every one of them is linked into the SNES build, and 816-tcc tests a
+        # far function pointer through its low 16 bits only, so a routine the
+        # linker places at $xx:0000 (enemies_update did) reads as NULL and is
+        # silently skipped.  Call these services directly.
+        s=re.sub(r'\bif \(([a-z_][a-z_0-9]*)\) \1\(',r'if (1) \1(',s)
+        s=re.sub(r'\b([a-z_][a-z_0-9]*) && \1\(',r'\1(',s)
         # UL is 16 bits in this compiler; make the original 32-bit constants explicit.
         s=re.sub(r'(?i)(0x[0-9a-f]+|\b[0-9]+)UL\b',r'\1ULL',s)
         (DEST/'src/logic'/p.name).write_text(lower(s))
@@ -875,6 +882,20 @@ static u8 native_panel_changed(const HudPanel *p) { return native_panel_probe(p,
                 'void hud_panel(const HudPanel *p)\n{\n    u8 chg;')
     s=s.replace('panel_active = TRUE;\n    if (!cur.on)',
                 'panel_active = TRUE;\n    chg = native_panel_changed(p);\n    if (!chg) return;\n    if (chg == 2 && cur.on) { native_panel_flash(); return; }\n    if (!cur.on)')
+    # The packed panel layout (native_panel_cells) only applies to what
+    # hud_panel() itself draws. Front-end text drawn after it on the same
+    # rows (the title's copyright on rows 25-26) must use the plain
+    # 40->32 column centring, or cells are dropped and shifted.
+    s=s.replace('void hud_panel(const HudPanel *p)\n{\n    u8 chg;',
+                'static void hud_panel_body(const HudPanel *p)\n{\n    u8 chg;')
+    assert 'static void hud_panel_body(' in s
+    s+='''
+void hud_panel(const HudPanel *p)
+{
+    hud_panel_body(p);
+    panel_active = FALSE;
+}
+'''
     s=re.sub(r'(?i)(0x[0-9a-f]+|\b[0-9]+)UL\b',r'\1ULL',s)
     (DEST/'src/hud.c').write_text(lower(s))
 
