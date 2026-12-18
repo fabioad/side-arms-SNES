@@ -17,6 +17,9 @@ for i in range(n):
 effects=sum(sample_size(i) for i in (0,1,2,3,4,5,7))
 out=['#ifndef NATIVE_SOUND_META_H','#define NATIVE_SOUND_META_H',
      f'#define NATIVE_EFFECT_BYTES {effects}',f'#define NATIVE_INTRO_BYTES {sample_size(6)}',
+     # sfx0D (name entry, loaded with the intro music) and sfx0E (CONTINUE
+     # countdown, loaded with any module that leaves room for it)
+     f'#define NATIVE_NAME_BYTES {sample_size(8)}',f'#define NATIVE_CONTINUE_BYTES {sample_size(9)}',
      # SetupEcho clears page FE even with EDL=0. FF holds the TCALL vector.
      '#define NATIVE_MUSIC_LIMIT (0xFE00 - 0x1A00)',
      'static const u16 native_music_bytes[]={'+','.join(map(str,sizes))+'};','#endif']

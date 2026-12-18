@@ -11,7 +11,14 @@ static u8 pending,last_module=0xff,fx_queue[16],fx_count;
 #define MODULE_INDEX   (last_module&0x1f)
 #define ONESHOT_STATE  ((last_module>>5)&3)
 #define SET_ONESHOT(v) (last_module=(last_module&0x9f)|(((u8)(v))<<5))
-static bool intro_loaded;
+/* Which optional effects follow the 7 resident ones (slots 0-6). One byte:
+ * bank $7E's port_bss has no room for more. spcLoadEffect numbers slots in
+ * load order from 0 after every module load. */
+enum { EXTRA_NONE, EXTRA_INTRO, EXTRA_CONTINUE };
+#define SLOT_INTRO     7   /* sfx0C (sample 6) */
+#define SLOT_NAME      8   /* sfx0D (sample 8) */
+#define SLOT_CONTINUE  7   /* sfx0E (sample 9) */
+static u8 extra_fx;
 volatile u16 audio_step;
 volatile u16 audio_budget_rejected;
 volatile u8 audio_last_command;
@@ -29,13 +36,21 @@ static void flush_messages(void)
     }
     audio_flush_timeouts++;audio_faulted=TRUE;
 }
-static void load_effects(bool intro)
+/* Samples 0-5 and 7 are resident (slots 0-6). The intro music also gets sfx0C
+ * (slot 7) and sfx0D (slot 8, name entry); other modules get sfx0E (CONTINUE,
+ * slot 7) when module + effects leave room for it in ARAM. */
+static void load_effects(bool intro,u16 module_bytes)
 {
     u16 j;
-    intro_loaded=FALSE;
+    extra_fx=EXTRA_NONE;
     for(j=0;j<6;j++) { audio_step=0x200+j;spcLoadEffect(j);WaitForVBlank(); }
     audio_step=0x207;spcLoadEffect(7);WaitForVBlank();
-    if(intro) { audio_step=0x206;spcLoadEffect(6);WaitForVBlank();intro_loaded=TRUE; }
+    if(intro) {
+        audio_step=0x206;spcLoadEffect(6);WaitForVBlank();
+        audio_step=0x208;spcLoadEffect(8);WaitForVBlank();extra_fx=EXTRA_INTRO;
+    } else if(module_bytes<=NATIVE_MUSIC_LIMIT-NATIVE_EFFECT_BYTES-NATIVE_CONTINUE_BYTES) {
+        audio_step=0x209;spcLoadEffect(9);WaitForVBlank();extra_fx=EXTRA_CONTINUE;
+    }
 }
 void z80_idle(void) {}
 void sound_init(void)
@@ -43,7 +58,7 @@ void sound_init(void)
     /* Module 20 is the Capcom splash sting; it is preloaded so the splash can
      * start it immediately (no module-load hitch in the 60 fps animation). */
     audio_step=1; spcBoot(); audio_step=2; spcSetBank(&SOUNDBANK__0); audio_step=3; spcLoad(20); last_module=20;
-    load_effects(FALSE);audio_step=4;
+    load_effects(FALSE,native_music_bytes[20]);audio_step=4;
 }
 void sound_stop_all(void) { spcStop();pending=0;fx_count=0;SET_ONESHOT(0); }
 void sound_capcom(void) { pending=0x3b; }
@@ -67,7 +82,9 @@ static void effect(u8 cmd)
     else if(cmd==0xf) i=2;
     else if(cmd==0x1d) i=3;
     else if(cmd==0x13) i=4;
-    else if(cmd==0x0c || cmd==0x0d) { if(!intro_loaded) return;i=7;pitch=1; }
+    else if(cmd==0x0c) { if(extra_fx!=EXTRA_INTRO) return;i=SLOT_INTRO;pitch=1; }
+    else if(cmd==0x0d) { if(extra_fx!=EXTRA_INTRO) return;i=SLOT_NAME;pitch=1; }
+    else if(cmd==0x0e) { if(extra_fx!=EXTRA_CONTINUE) return;i=SLOT_CONTINUE;pitch=1; }
     spcEffect(pitch,i,0xc8);
 }
 void native_audio_frame(void)
@@ -78,13 +95,13 @@ void native_audio_frame(void)
         audio_last_command=pending;
         SET_ONESHOT(pending==0x2a || pending==0x3b);
         for(i=0;i<sizeof(commands);i++) if(commands[i]==pending) {
-            intro=pending==0x20;need=NATIVE_EFFECT_BYTES+(intro?NATIVE_INTRO_BYTES:0);
+            intro=pending==0x20;need=NATIVE_EFFECT_BYTES+(intro?NATIVE_INTRO_BYTES+NATIVE_NAME_BYTES:0);
             if(native_music_bytes[i+1]>NATIVE_MUSIC_LIMIT-need) {
                 audio_step=0x500+pending;audio_budget_rejected++;spcStop();break;
             }
             if(MODULE_INDEX!=i+1) {
                 audio_step=0x100+pending; spcStop(); spcLoad(i+1); last_module=(last_module&0x60)|(i+1);
-                load_effects(intro);
+                load_effects(intro,native_music_bytes[i+1]);
             }
             audio_step=0x300+pending; spcSetModuleVolume(255); spcPlay(0); break;
         }
