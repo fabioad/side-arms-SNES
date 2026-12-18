@@ -141,7 +141,8 @@ void native_init(void)
     native_hud_clear();
 }
 u16 JOY_getJoypadType(u16 port) { (void)port; return JOY_TYPE_PAD6; }
-u16 JOY_readJoypad(u16 port)
+/* JOY_readJoypad is native (startup.asm); this is its reference */
+u16 native_joy_read_slow(u16 port)
 {
     u16 k=padsCurrent(port),r=0;
     if(k&KEY_UP) r|=BUTTON_UP; if(k&KEY_DOWN) r|=BUTTON_DOWN;

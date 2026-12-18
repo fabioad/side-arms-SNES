@@ -204,6 +204,22 @@ static void bs_draw(u16 c,u8 p,s16 x,s16 y) { spr_16(c,p,x,y,0); }
     if (p->kind) { p->kind = PJ_NONE; native_pj_live--; }
 }
 \n'''+s[b:]
+            # pj_update: the 65816 loop (native_pj_update) moves bullets itself and
+            # hands every other projectile to native_pj_update_one, which is the C
+            # loop body verbatim. The whole C loop stays as native_pj_update_slow.
+            a=s.index('void pj_update(void)\n{')
+            body_a=s.index('        if (!p->kind) continue;\n',a)+len('        if (!p->kind) continue;\n')
+            body_b=s.index('\n    }\n}',body_a)
+            body=s[body_a:body_b].replace('continue;','return;')
+            s=s.replace('void pj_update(void)\n{','void native_pj_update_slow(void)\n{',1)
+            s+=('\nextern u16 native_pju_small, native_pju_lvl;   /* bank $7f (startup.asm) */\n'
+                'void native_pj_update_one(Pj *p)\n{\n'
+                '    bool small_check = native_pju_small;\n'
+                '    s8 lvl = native_pju_lvl;\n'+body+'\n}\n'
+                'void native_pj_kill_ext(Pj *p) { pj_kill(p); }\n'
+                'void native_pj_contact(Pj *p) { if (boss_touch(p->y, p->x, p->e, p->f2, 8, 8)) pj_kill(p); }\n'
+                'extern void native_pj_update(void);\n'
+                'void pj_update(void) { native_pj_update(); }\n')
             for fn in ('pj_update','native_pj_draw_slow'):
                 s=s.replace('void '+fn+'(void)\n{','void '+fn+'(void)\n{\n    if (!native_pj_live) return;')
             s=s.replace('for (u16 k = 0; k < NPJ; k++) {\n        Pj *p = &pj[k];',
@@ -234,6 +250,32 @@ extern void native_final_move(Seg *s);
             s+='\nvoid native_final_move_slow(Seg *s) { s->y += s->dy; s->x += s->dx; }\n'
             s=s.replace('for (u16 k = 0; k < 8; k++) {\n        Seg *s = &f.seg[k];',
                         'Seg *s = f.seg;\n    for (u16 k = 0; k < 8; k++,s++) {')
+            # fboss_update: the 65816 loop (native_fboss_loop) ticks, moves and
+            # filters every segment; the step change, the hit handling and the
+            # contact test stay C (bodies copied from the loop). The whole C
+            # update stays as native_fboss_update_slow for tools/qa_fboss_native.py.
+            a=s.index('bool fboss_update(void)\n{')
+            # tcc-816 miscompiles this || chain (it ran the tests on even frames
+            # and for dying segments); split it so the reference matches the MD.
+            old='        if (!(frame & 1) || s->role == R_DYING || !s->started) continue;\n'
+            assert s.count(old)==1
+            s=s.replace(old,'        if (!(frame & 1)) continue;\n        if (s->role == R_DYING) continue;\n        if (!s->started) continue;\n')
+            ev_a=s.index('        if (!--s->t) {\n',a)+len('        if (!--s->t) {\n')
+            ev_b=s.index('\n        }\n        native_final_move(s);',ev_a)
+            event=s[ev_a:ev_b].replace('continue;','return 1;')
+            hit_a=s.index('            Player *who = NULL;\n',a)
+            hit_b=s.index('\n        }\n        if (!s->nocontact)',hit_a)
+            hits=s[hit_a:hit_b]
+            s=s.replace('bool fboss_update(void)\n{','bool native_fboss_update_slow(void)\n{',1)
+            s+=('\nu16 native_fboss_event(Seg *s, u16 k)\n{\n'+event+'\n    return 0;\n}\n'
+                'void native_fboss_hits(Seg *s, u16 k)\n{\n'+hits+'\n}\n'
+                'void native_fboss_touch(Seg *s) { boss_touch(s->y, s->x, 10, 10, 0, 0); }\n'
+                'extern u16 native_fboss_loop(Seg *seg);\n'
+                'bool fboss_update(void)\n{\n'
+                '    native_boss_contact_snapshot();\n'
+                '    if (!f.on) return FALSE;\n'
+                '    if (!native_fboss_loop(f.seg)) f.on = FALSE;\n'
+                '    return f.on;\n}\n')
         if p.name=='enemy_ground.c':
             s=s.replace('b->next = en_bullet_dirs[speed_level() - 3][en_aim(e) & 31];','{ u16 speed = speed_level() - 3; u16 heading = en_aim(e) & 31; b->next = en_bullet_dirs[speed][heading]; }')
         if p.name=='enemies.c':
@@ -307,19 +349,27 @@ static bool overloaded(void)
 '''+s[b:]
             s=s.replace('static inline void collide(Enemy *e, const bool big)',
                         'void native_enemy_collide_slow(Enemy *e, const bool big)')
+            s=s.replace('static LiveShot live_shots[2 * MAX_SHOTS];',
+                        'LiveShot native_live_shots_arr[2 * MAX_SHOTS];\n#define live_shots native_live_shots_arr')
             s=s.replace('static u16 n_live_shots, live_p2;',
-                        'u16 native_live_shots;\n#define n_live_shots native_live_shots\nstatic u16 live_p2;')
+                        'u16 native_live_shots;\n#define n_live_shots native_live_shots\nu16 native_live_p2;\n#define live_p2 native_live_p2')
+            s=s.replace('static s16 shots_x0, shots_x1, shots_y0, shots_y1;',
+                        's16 native_shots_x0, native_shots_x1, native_shots_y0, native_shots_y1;\n'
+                        '#define shots_x0 native_shots_x0\n#define shots_x1 native_shots_x1\n'
+                        '#define shots_y0 native_shots_y0\n#define shots_y1 native_shots_y1')
+            # The 65816 pass replaces collect_shots; the C body stays as the reference
+            # for tools/qa_collect_native.py.
+            s=s.replace('static void collect_shots(void)\n{',
+                        'extern void native_collect_shots(void);\n'
+                        'static void collect_shots(void) { native_collect_shots(); }\n'
+                        'void native_collect_shots_slow(void)\n{')
+            # No `||` here: tcc-816 inverted that short-circuit (big kills went to en_die).
+            s+=('\nvoid native_enemy_shot_kill(Enemy *e, Player *p)\n{\n'
+                '    if (e->pool != EP_BIG) { if (e->item) { en_die(e); return; } }\n'
+                '    en_kill_by(e, player_credit(p));\n}\n')
             s=s.replace('collide(e, big);','native_enemy_collide(e, big);')
-            s=s.replace('void native_enemy_update_slow(Enemy *e, const bool big)',
-                        'void native_enemy_update_slow(Enemy *e, const bool big)')
             s=s.replace('extern void native_enemy_update(void *e, bool big);',
                         'extern void native_enemy_update(void *e, bool big);\nextern void native_enemy_collide(void *e, bool big);')
-            s=s.replace('static void collect_shots(void)\n{',
-                        'extern bool native_collect_contacts(void);\nstatic void collect_shots(void)\n{\n    if (!native_collect_contacts()) { n_live_shots=0; live_p2=0; return; }')
-            for line in ('        pl_alive[pi] = p->state == PL_ALIVE;\n',
-                         '        pl_y[pi] = (u8)(p->y + 16);\n',
-                         '        pl_x2[pi] = (u8)((u16)(p->x + 96) >> 1);\n'):
-                s=s.replace(line,'')
             s=s.replace('static inline  void update(Enemy *e, const bool big)',
                         'extern void native_enemy_update(void *e, bool big);\n#define update native_enemy_update\nvoid native_enemy_update_slow(Enemy *e, const bool big)')
             s=s.replace('draw_small(en_small, N_SMALL, rot & 15);',
@@ -343,6 +393,10 @@ static bool overloaded(void)
         if p.name=='weapons.c':
             s=s.replace('void weapon_select(Player *p)', 'void native_weapon_select_slow(Player *p)')
             s=s.replace('static void upd_linear(Player *p, u8 n)', 'void native_linear_slow(Player *p, u8 n)')
+            # native_weapon_linear moves shots itself and reads the probe origin
+            old='static s16 probe_x, probe_y;'
+            assert s.count(old)==1
+            s=s.replace(old,'s16 native_probe_x, native_probe_y;\n#define probe_x native_probe_x\n#define probe_y native_probe_y')
             at=s.index('static void upd_mbl(')
             s=s[:at]+'''void native_linear_slot(Shot *s) { if(s->active==1) shot_move(s); else explode_tick(s); }
 extern void native_weapon_linear(Player *p,u8 n);
@@ -359,6 +413,13 @@ extern void native_weapon_linear(Player *p,u8 n);
         if p.name=='input.c':
             s=s.replace('static u8 map(u16 i, u16 r, u16 pressed)\n{',
                         'static u8 map(u16 i, u16 r, u16 pressed)\n{\n    if (!r) { pad_fire_held[i]=0; af_t[i][0]=0; af_t[i][1]=0; return 0; }')
+            # map() runs in 65816 (native_input_map); the C stays as the reference
+            for old,new in (('static u8 af_t[2][2];','u8 native_af_t[2][2];\n#define af_t native_af_t'),
+                            ('static u8 map(u16 i, u16 r, u16 pressed)\n{','u8 native_input_map_slow(u16 i, u16 r, u16 pressed)\n{'),
+                            ('        u8 b = map(i, r, pad_raw[i].pressed);','        u8 b = native_input_map(i, r, pad_raw[i].pressed);'),
+                            ('void input_update(void)\n{','extern u8 native_input_map(u16 i, u16 r, u16 pressed);\nvoid input_update(void)\n{')):
+                assert s.count(old)==1,old
+                s=s.replace(old,new)
         if p.name=='flow_menu.c':
             s=s.replace('#include "hud.h"','#include "hud.h"\n#include "native_home_logo.h"')
             s=s.replace('hud_md((HUD_COLS - FE_MD_COLS) / 2, FE_LOGO_ROW + 8, HUD_MD_TILE);',
@@ -635,6 +696,8 @@ def build_hud():
 \n'''+panel[b:]
     panel=panel.replace('cur.on = FALSE;', 'cur.on = FALSE; panel_active = FALSE;')
     panel=panel.replace('if (!p->on) { hud_panel_off(); return; }', 'if (!p->on) { hud_panel_off(); return; }\n    panel_active = TRUE;')
+    panel=panel.replace('static u16 speed_cache[2][3][4];',
+                        'u16 native_speed_cache[2][3][4];\n#define speed_cache native_speed_cache')
     prefix=(ROOT/'snes/src/hud_prefix.inc').read_text()
     suffix='''
 void hud_frame(void) {}
@@ -671,12 +734,38 @@ static bool native_panel_changed(const HudPanel *p)
 '''
     cache=cache.replace('static bool native_panel_changed(', 'bool native_panel_changed_slow(')
     cache+='''
-extern bool native_panel_probe(const HudPanel *p,bool visible);
-static bool native_panel_changed(const HudPanel *p) { return native_panel_probe(p,cur.on); }
+extern u8 native_panel_probe(const HudPanel *p,bool visible);
+extern void native_panel_speed(u16 i,u8 speed,u8 phase);
+static void native_panel_flash(void)
+{
+    u8 ph=(frame&4)?1:0;
+    u16 i,k,n;
+    for(i=0;i<2;i++) {
+        Player *pl=&players[i];
+        u16 *e;
+        u8 sp,st,wi;
+        if(!cur.bar_on[i]) continue;
+        sp=pl->speed>3?3:pl->speed;
+        for(k=0;k<sp && k<3;k++) {
+            static const u16 seg[4]={0x78,0x79,0x79,0x7B};
+            e=speed_cache[ph][k];
+            if(!e[0]) for(n=0;n<4;n++) e[n]=glyph(&game_pool,seg[n],0x27+k*2+ph);
+        }
+        native_panel_speed(i,sp,ph);
+        cur.speed[i]=sp; cur.phase[i]=ph;
+        if(pl->weapon>=1 && pl->weapon<=5) {
+            st=ph?3:2; wi=pl->weapon-1;
+            if(cur.slot[i][wi]!=st) bar_slot(i,wi,st);
+        }
+    }
+}
+static u8 native_panel_changed(const HudPanel *p) { return native_panel_probe(p,cur.on); }
 '''
     s=s.replace('void hud_panel(const HudPanel *p)\n{',cache+'\nvoid hud_panel(const HudPanel *p)\n{')
+    s=s.replace('void hud_panel(const HudPanel *p)\n{',
+                'void hud_panel(const HudPanel *p)\n{\n    u8 chg;')
     s=s.replace('panel_active = TRUE;\n    if (!cur.on)',
-                'panel_active = TRUE;\n    if (!native_panel_changed(p)) return;\n    if (!cur.on)')
+                'panel_active = TRUE;\n    chg = native_panel_changed(p);\n    if (!chg) return;\n    if (chg == 2 && cur.on) { native_panel_flash(); return; }\n    if (!cur.on)')
     s=re.sub(r'(?i)(0x[0-9a-f]+|\b[0-9]+)UL\b',r'\1ULL',s)
     (DEST/'src/hud.c').write_text(lower(s))
 

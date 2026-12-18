@@ -10,7 +10,9 @@ for section,home,pulse in cases:
  if pulse:cmd.append('--pulse')
  subprocess.run(cmd,check=True,cwd=ROOT)
  row=json.loads((ROOT/f'build/qa/{label}.json').read_text());out.append(row)
- assert row['flow_state']==7 and row['level']==section and row['boss_kind']!=0,row
+ # The faster logic can finish the final boss inside the run, so a recorded
+ # kill also proves the boss was fought (kind drops back to 0 when it dies).
+ assert row['flow_state']==7 and row['level']==section and (row['boss_kind']!=0 or row['boss_kills']>0),row
  assert row['logic_hz']>=30,row
  assert not row['late_dma'] and not row['overflow'],row
  assert not any(row['missing_patterns'].values()),row

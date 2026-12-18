@@ -1104,6 +1104,12 @@ native_vblank_budget:
 .RAMSECTION "native_glyph_cache" BANK $7f SLOT 3 KEEP
 native_glyph_hint dsb 16384
 .ENDS
+.BASE $00
+.RAMSECTION "native_boss_scratch" BANK $7f SLOT 3 KEEP
+native_pju_small dsb 2
+native_pju_lvl dsb 2
+native_fbl_regs dsb 6
+.ENDS
 .BASE $C0
 .SECTION "native_sprite_fast" SUPERFREE
 ; spr_32(code:u16, colour:u8, x:s16, y:s16, flags:u8).
@@ -1132,8 +1138,9 @@ native_sprite_reject:
 native_sprite_visible:
     lda.l native_spr_count
     cmp #128
-    bcs native_sprite_fallback
-    lda 12,s
+    bcc +
+    brl native_sprite_fallback
++   lda 12,s
     and #15
     xba
     asl a
@@ -1147,13 +1154,40 @@ native_sprite_visible:
     sta.b tcc__r0
     lda.l native_big_hint,x
     and #255
-    beq native_sprite_fallback
+    beq native_sprite_big_search
     dec a
     asl a
     tax
     lda.l native_big_keys,x
     cmp.b tcc__r0
-    bne native_sprite_fallback
+    beq native_sprite_big_hit
+native_sprite_big_search:
+    ldx #0
+native_sprite_big_scan:
+    lda.l native_big_keys,x
+    cmp.b tcc__r0
+    beq native_sprite_big_hit
+    inx
+    inx
+    cpx #24
+    bcc native_sprite_big_scan
+    ply
+    plx
+    plb
+    plp
+    jml spr_32_slow
+native_sprite_big_hit:
+    stx.b tcc__r5
+    lda.b tcc__r0
+    and #2047
+    tax
+    lda.b tcc__r5
+    lsr a
+    inc a
+    sep #$20
+    sta.l native_big_hint,x
+    rep #$20
+    ldx.b tcc__r5
     lda.l native_spr_stamp
     sta.l native_big_used,x
     lda.l native_big_attributes,x
@@ -1311,6 +1345,9 @@ native_small_fallback:
     jml spr_16_slow
 native_sprite_flips:
     .dw 0,$4000,$8000,$c000
+native_colour_key:
+    .dw $0000,$0800,$1000,$1800,$2000,$2800,$3000,$3800
+    .dw $4000,$4800,$5000,$5800,$6000,$6800,$7000,$7800
 .ENDS
 
 .BASE $C0
@@ -1399,11 +1436,17 @@ native_enemy_update:
     and #255
     cmp #1
     bne native_update_common
-    lda.b tcc__r5
-    and #4
-    beq native_update_fallback_early
+    ; Save timer/colour, code and next across the three leaf routines. A
+    ; blocked show step must be replayed with the original colour and code.
+    ldy #10
+    lda [tcc__r4],y
+    sta.b tcc__r2h
+    ldy #12
+    lda [tcc__r4],y
+    sta.b tcc__r3h
     ldy #14
     lda [tcc__r4],y
+    sta.b tcc__r5h
     pha
     pei (tcc__r4h)
     pei (tcc__r4)
@@ -1512,18 +1555,28 @@ native_update_terrain:
     ldy #6
     lda.b tcc__r3
     sta [tcc__r4],y
+    lda 1,s
+    beq native_update_undo_timer
+    ; Only a pure show (possibly via GOTO) succeeds above. Replaying it
+    ; sets dx/dy and cont unconditionally before the first movement.
+    ldy #10
+    lda.b tcc__r2h
+    sta [tcc__r4],y
+    ldy #12
+    lda.b tcc__r3h
+    sta [tcc__r4],y
+    ldy #14
+    lda.b tcc__r5h
+    sta [tcc__r4],y
+    brl native_update_fallback_early
+native_update_undo_timer:
     ldy #10
     sep #$20
     lda [tcc__r4],y
     inc a
     sta [tcc__r4],y
     rep #$20
-    pla
-    ply
-    plx
-    plb
-    plp
-    jml native_enemy_update_slow
+    brl native_update_fallback_early
 native_update_collide:
     pla
     ply
@@ -1646,18 +1699,6 @@ native_enemy_collide:
     sta.b tcc__r1
     lda 12,s
     sta.b tcc__r1h
-    lda.l native_live_shots
-    beq native_collide_common
-    ldy #2
-    lda [tcc__r1],y
-    and #1
-    bne native_collide_common
-    ply
-    plx
-    plb
-    plp
-    jml native_enemy_collide_slow
-native_collide_common:
     lda.l frame
     and #1
     sta.b tcc__r0
@@ -1682,6 +1723,192 @@ native_collide_due:
     sep #$20
     sta [tcc__r1],y
     rep #$20
+    lda.l native_live_shots
+    bne +
+    brl native_collide_contact
++   ldy #2
+    lda [tcc__r1],y
+    and #1
+    beq +
+    brl native_collide_contact
++   ; Native shot loop over the LiveShot array (same order and mutations as C).
+    lda 14,s
+    and #255
+    beq +
+    lda #16
+    bra ++
++   lda #8
+++  sta.b tcc__r0
+    ldy #4
+    lda [tcc__r1],y
+    clc
+    adc.b tcc__r0
+    sta.b tcc__r2
+    ldy #6
+    lda [tcc__r1],y
+    clc
+    adc.b tcc__r0
+    sta.b tcc__r3
+    ldy #18
+    sep #$20
+    lda [tcc__r1],y
+    sta.b tcc__r4
+    rep #$20
+    lda.b tcc__r4
+    and #255
+    sta.b tcc__r4
+    ldy #19
+    sep #$20
+    lda [tcc__r1],y
+    asl a
+    sta.b tcc__r5
+    rep #$20
+    lda.b tcc__r5
+    and #255
+    sta.b tcc__r5
+    ; Whole-object reject: a shot hits only when |Y-cy| < hh+h and |X-cx| < hw+2w,
+    ; so nothing can hit when Y±h or X±2w lies outside the box around every
+    ; live shot (native_collect_shots). Signed compares, overflow-corrected.
+    lda.b tcc__r3
+    clc
+    adc.b tcc__r4
+    sec
+    sbc.l native_shots_y0
+    bvc +
+    eor #$8000
++   bmi native_collide_noshot
+    beq native_collide_noshot
+    lda.b tcc__r3
+    sec
+    sbc.b tcc__r4
+    sec
+    sbc.l native_shots_y1
+    bvc +
+    eor #$8000
++   bpl native_collide_noshot
+    lda.b tcc__r2
+    clc
+    adc.b tcc__r5
+    sec
+    sbc.l native_shots_x0
+    bvc +
+    eor #$8000
++   bmi native_collide_noshot
+    beq native_collide_noshot
+    lda.b tcc__r2
+    sec
+    sbc.b tcc__r5
+    sec
+    sbc.l native_shots_x1
+    bvc +
+    eor #$8000
++   bmi native_collide_shots_go
+native_collide_noshot:
+    brl native_collide_contact
+native_collide_shots_go:
+    lda.l native_live_shots
+    sta.b tcc__r10
+    ldx #0
+native_collide_shots_loop:
+    lda.l native_live_shots_arr+6,x
+    sta.b tcc__r0
+    lda.b tcc__r3
+    sec
+    sbc.b tcc__r0
+    bpl +
+    eor #$ffff
+    inc a
++   sta.b tcc__r0
+    lda.l native_live_shots_arr+10,x
+    clc
+    adc.b tcc__r4
+    cmp.b tcc__r0
+    bcc native_collide_shot_skip
+    beq native_collide_shot_skip
+    lda.l native_live_shots_arr+4,x
+    sta.b tcc__r0
+    lda.b tcc__r2
+    sec
+    sbc.b tcc__r0
+    bpl +
+    eor #$ffff
+    inc a
++   sta.b tcc__r0
+    lda.l native_live_shots_arr+8,x
+    clc
+    adc.b tcc__r5
+    cmp.b tcc__r0
+    bcc native_collide_shot_skip
+    beq native_collide_shot_skip
+    stx.b tcc__r9
+    lda.l native_live_shots_arr,x
+    tax
+    sep #$20
+    lda.l $7e0008,x
+    cmp #1
+    bne native_collide_shot_inactive
+    lda.l $7e000e,x
+    bne +
+    lda #2
+    sta.l $7e0008,x
+    lda #16
+    sta.l $7e000a,x
+    lda #$1c
+    sta.l $7e0010,x
+    lda #0
+    sta.l $7e0011,x
+    lda #5
+    sta.l $7e0012,x
++   ldy #16
+    lda [tcc__r1],y
+    dec a
+    sta [tcc__r1],y
+    beq native_collide_shot_kill
+    rep #$20
+    bra native_collide_shot_inactive
+native_collide_shot_skip:
+    bra native_collide_shot_advance
+native_collide_shot_inactive:
+    rep #$20
+    ldx.b tcc__r9
+native_collide_shot_advance:
+    txa
+    clc
+    adc #12
+    tax
+    dec.b tcc__r10
+    beq native_collide_contact
+    brl native_collide_shots_loop
+native_collide_shot_kill:
+    rep #$20
+    lda.l native_live_p2
+    sta.b tcc__r0
+    asl a
+    sta.b tcc__r4
+    asl a
+    clc
+    adc.b tcc__r4
+    asl a
+    sta.b tcc__r0
+    lda.b tcc__r9
+    cmp.b tcc__r0
+    bcc +
+    lda #1
+    bra ++
++   lda #0
+++  sta.b tcc__r0
+    jsr native_collide_push_player
+    lda 16,s
+    pha
+    lda 16,s
+    pha
+    jsl native_enemy_shot_kill
+    pla
+    pla
+    pla
+    pla
+    bra native_collide_return
+native_collide_contact:
     ldy #2
     lda [tcc__r1],y
     and #2
@@ -1752,6 +1979,802 @@ native_collide_push_player:
     pei (tcc__r4)
     pei (tcc__r5)
     rts
+    .dl native_enemy_collide_slow
+.ENDS
+
+.BASE $C0
+.SECTION "native_input" SUPERFREE
+; JOY_readJoypad (C reference: native_joy_read_slow in native.c): SNES pad bits
+; to SGDK BUTTON_* bits through two tables.
+JOY_readJoypad:
+    php
+    phx
+    rep #$30
+    lda 7,s
+    and #1
+    asl a
+    tax
+    lda.l pad_keys,x
+    sta.b tcc__r1
+    xba
+    and #255
+    asl a
+    tax
+    lda.l native_joy_hi,x
+    sta.b tcc__r0
+    lda.b tcc__r1
+    lsr a
+    lsr a
+    lsr a
+    and #30
+    tax
+    lda.l native_joy_lo,x
+    ora.b tcc__r0
+    sta.b tcc__r0
+    plx
+    plp
+    rtl
+    .dl native_joy_read_slow
+
+; u8 native_input_map(u16 i, u16 r, u16 pressed) (C: native_input_map_slow)
+; r0 = b, r1 = r, r2 = i, r3 = pressed, r4 = player offset, r5 = af, r9 = bit
+native_input_map:
+    php
+    phx
+    phy
+    rep #$30
+    lda 9,s
+    and #1
+    sta.b tcc__r2
+    lda 13,s
+    sta.b tcc__r3
+    lda 11,s
+    sta.b tcc__r1
+    bne native_im_some
+    ldx.b tcc__r2
+    sep #$20
+    lda #0
+    sta.l pad_fire_held,x
+    rep #$20
+    txa
+    asl a
+    tax
+    lda #0
+    sta.l native_af_t,x
+    stz.b tcc__r0
+    brl native_im_ret
+native_im_some:
+    stz.b tcc__r4
+    lda.b tcc__r2
+    beq +
+    lda #284
+    sta.b tcc__r4
++   lda.b tcc__r1
+    and #15
+    tax
+    lda.l native_im_dirs,x
+    and #255
+    sta.b tcc__r0
+    lda.b tcc__r1
+    and #128
+    tsb.b tcc__r0
+    ldy #0
+native_im_act:
+    tyx
+    lda.l pad_cfg,x
+    and #255
+    cmp #6
+    bcs native_im_def
+    cmp #3
+    bcc native_im_btn
+    ldx.b tcc__r2
+    lda.l pad_six,x
+    and #255
+    beq native_im_def
+    tyx
+    lda.l pad_cfg,x
+    and #255
+    bra native_im_btn
+native_im_def:
+    tya
+native_im_btn:
+    asl a
+    tax
+    lda.l native_im_pb,x
+    and.b tcc__r1
+    beq native_im_act_next
+    tyx
+    lda.l native_im_act_in,x
+    and #255
+    tsb.b tcc__r0
+native_im_act_next:
+    iny
+    cpy #3
+    bcc native_im_act
+    ldx.b tcc__r2
+    lda.l pad_six,x
+    and #255
+    beq native_im_fire
+    ldy #0
+native_im_xyz:
+    tyx
+    lda.l pad_cfg+3,x
+    and #255
+    cmp #8                      ; XB_LOCK
+    bne native_im_req
+    tya
+    asl a
+    tax
+    lda.l native_im_xyz_bits,x
+    and.b tcc__r1
+    beq native_im_xyz_next
+    ldx.b tcc__r4
+    lda.l players+12,x          ; facing_left
+    and #255
+    beq +
+    lda #$10
+    bra ++
++   lda #$20
+++  tsb.b tcc__r0
+    bra native_im_xyz_next
+native_im_req:
+    cmp #0
+    beq native_im_xyz_next
+    cmp #9                      ; XB_COUNT
+    bcs native_im_xyz_next
+    sta.b tcc__r5
+    tya
+    asl a
+    tax
+    lda.l native_im_xyz_bits,x
+    and.b tcc__r3
+    beq native_im_xyz_next
+    ldx.b tcc__r2
+    lda.b tcc__r5
+    sep #$20
+    sta.l pad_weapon_req,x
+    rep #$20
+native_im_xyz_next:
+    iny
+    cpy #3
+    bcc native_im_xyz
+native_im_fire:
+    ldx.b tcc__r2
+    lda.b tcc__r0
+    and #$30
+    sep #$20
+    sta.l pad_fire_held,x
+    rep #$20
+    ; af = in_play && state == PL_ALIVE && weapon != WPN_AUTO && (!combined || combined == i + 1)
+    stz.b tcc__r5
+    ldx.b tcc__r4
+    lda.l players+234,x
+    and #255
+    beq native_im_af_done
+    lda.l players,x
+    cmp #1
+    bne native_im_af_done
+    lda.l players+15,x
+    and #255
+    cmp #5
+    beq native_im_af_done
+    lda.l combined
+    and #255
+    beq +
+    dec a
+    cmp.b tcc__r2
+    bne native_im_af_done
++   inc.b tcc__r5
+native_im_af_done:
+    ldy #0
+native_im_af:
+    lda #$10
+    cpy #0
+    beq +
+    lda #$20
++   sta.b tcc__r9
+    lda.b tcc__r2
+    asl a
+    sta.b tcc__r10
+    tya
+    clc
+    adc.b tcc__r10
+    tax
+    lda.b tcc__r0
+    and.b tcc__r9
+    bne +
+    sep #$20
+    lda #0
+    sta.l native_af_t,x
+    rep #$20
+    bra native_im_af_next
++   lda.b tcc__r5
+    beq native_im_af_next
+    phx
+    tyx
+    lda.l pad_cfg+6,x
+    plx
+    and #255
+    beq native_im_af_next
+    lda.l native_af_t,x
+    sta.b tcc__r10
+    inc a
+    sep #$20
+    sta.l native_af_t,x
+    rep #$20
+    lda.b tcc__r10
+    and #2
+    beq native_im_af_next
+    lda.b tcc__r9
+    trb.b tcc__r0
+native_im_af_next:
+    iny
+    cpy #2
+    bcc native_im_af
+native_im_ret:
+    lda.b tcc__r0
+    and #255
+    sta.b tcc__r0
+    ply
+    plx
+    plp
+    rtl
+    .dl native_input_map_slow
+native_im_dirs:
+    .db 0,8,4,12,2,10,6,14,1,9,5,13,3,11,7,15
+native_im_pb:
+    .dw 16,32,64,256,512,1024
+native_im_act_in:
+    .db $10,$20,$40
+native_im_xyz_bits:
+    .dw 256,512,1024
+native_joy_lo:
+    .dw $0000,$0200,$0100,$0300,$0400,$0600,$0500,$0700,$0040,$0240,$0140,$0340,$0440,$0640,$0540,$0740
+native_joy_hi:
+    .dw $0000,$0008,$0004,$000c,$0002,$000a,$0006,$000e,$0001,$0009,$0005,$000d,$0003,$000b,$0007,$000f
+    .dw $0080,$0088,$0084,$008c,$0082,$008a,$0086,$008e,$0081,$0089,$0085,$008d,$0083,$008b,$0087,$008f
+    .dw $0800,$0808,$0804,$080c,$0802,$080a,$0806,$080e,$0801,$0809,$0805,$080d,$0803,$080b,$0807,$080f
+    .dw $0880,$0888,$0884,$088c,$0882,$088a,$0886,$088e,$0881,$0889,$0885,$088d,$0883,$088b,$0887,$088f
+    .dw $0010,$0018,$0014,$001c,$0012,$001a,$0016,$001e,$0011,$0019,$0015,$001d,$0013,$001b,$0017,$001f
+    .dw $0090,$0098,$0094,$009c,$0092,$009a,$0096,$009e,$0091,$0099,$0095,$009d,$0093,$009b,$0097,$009f
+    .dw $0810,$0818,$0814,$081c,$0812,$081a,$0816,$081e,$0811,$0819,$0815,$081d,$0813,$081b,$0817,$081f
+    .dw $0890,$0898,$0894,$089c,$0892,$089a,$0896,$089e,$0891,$0899,$0895,$089d,$0893,$089b,$0897,$089f
+    .dw $0020,$0028,$0024,$002c,$0022,$002a,$0026,$002e,$0021,$0029,$0025,$002d,$0023,$002b,$0027,$002f
+    .dw $00a0,$00a8,$00a4,$00ac,$00a2,$00aa,$00a6,$00ae,$00a1,$00a9,$00a5,$00ad,$00a3,$00ab,$00a7,$00af
+    .dw $0820,$0828,$0824,$082c,$0822,$082a,$0826,$082e,$0821,$0829,$0825,$082d,$0823,$082b,$0827,$082f
+    .dw $08a0,$08a8,$08a4,$08ac,$08a2,$08aa,$08a6,$08ae,$08a1,$08a9,$08a5,$08ad,$08a3,$08ab,$08a7,$08af
+    .dw $0030,$0038,$0034,$003c,$0032,$003a,$0036,$003e,$0031,$0039,$0035,$003d,$0033,$003b,$0037,$003f
+    .dw $00b0,$00b8,$00b4,$00bc,$00b2,$00ba,$00b6,$00be,$00b1,$00b9,$00b5,$00bd,$00b3,$00bb,$00b7,$00bf
+    .dw $0830,$0838,$0834,$083c,$0832,$083a,$0836,$083e,$0831,$0839,$0835,$083d,$0833,$083b,$0837,$083f
+    .dw $08b0,$08b8,$08b4,$08bc,$08b2,$08ba,$08b6,$08be,$08b1,$08b9,$08b5,$08bd,$08b3,$08bb,$08b7,$08bf
+.ENDS
+
+.BASE $C0
+.SECTION "native_fboss_loop" SUPERFREE
+; Final boss chain tick (C reference: native_fboss_update_slow). Arg: Seg *seg
+; (8 x 28 bytes, bank $7e). Returns 1 while any segment is not R_OFF.
+; r4 = segment address, r5 = k, r4h = any.
+native_fboss_loop:
+    php
+    phb
+    phx
+    phy
+    rep #$30
+    lda 10,s
+    sta.b tcc__r4
+    stz.b tcc__r5
+    stz.b tcc__r4h
+native_fbl_loop:
+    ldx.b tcc__r4
+    lda.l $7e0000,x
+    and #255
+    bne +
+    brl native_fbl_next
++   lda #1
+    sta.b tcc__r4h
+    sep #$20
+    lda.l $7e0008,x
+    dec a
+    sta.l $7e0008,x
+    rep #$20
+    bne native_fbl_move
+    jsr native_fbl_save
+    pei (tcc__r5)
+    pea $7e
+    pei (tcc__r4)
+    jsl native_fboss_event
+    rep #$30
+    pla
+    pla
+    pla
+    jsr native_fbl_restore
+    lda.b tcc__r0
+    beq +
+    brl native_fbl_next
++   ldx.b tcc__r4
+native_fbl_move:
+    lda.l $7e0006,x
+    and #255
+    cmp #128
+    bcc +
+    ora #$ff00
++   clc
+    adc.l $7e0002,x
+    sta.l $7e0002,x
+    lda.l $7e0007,x
+    and #255
+    cmp #128
+    bcc +
+    ora #$ff00
++   clc
+    adc.l $7e0004,x
+    sta.l $7e0004,x
+    lda.l frame
+    and #1
+    bne +
+    brl native_fbl_next
++   lda.l $7e0000,x
+    and #255
+    cmp #1                      ; R_DYING
+    bne +
+    brl native_fbl_next
++   lda.l $7e0019,x             ; started
+    and #255
+    bne +
+    brl native_fbl_next
++   lda.l $7e0017,x             ; immune
+    and #255
+    bne native_fbl_contact
+    lda.l native_live_shots
+    beq native_fbl_autohit
+    ; boss_shots' own filter first: only a non-empty hit mask needs the C path
+    lda.l $7e0002,x
+    clc
+    adc #8
+    sta.b tcc__r9
+    lda.l $7e0004,x
+    clc
+    adc #8
+    sta.b tcc__r10
+    jsr native_fbl_save
+    pea $0a0a
+    pei (tcc__r10)
+    pei (tcc__r9)
+    jsl native_boss_hitmask
+    rep #$30
+    pla
+    pla
+    pla
+    jsr native_fbl_restore
+    lda.l native_boss_masks
+    ora.l native_boss_masks+2
+    bne native_fbl_hits
+native_fbl_autohit:
+    lda.l boss_dbg_autohit
+    and #255
+    beq native_fbl_contact
+native_fbl_hits:
+    jsr native_fbl_save
+    pei (tcc__r5)
+    pea $7e
+    pei (tcc__r4)
+    jsl native_fboss_hits
+    rep #$30
+    pla
+    pla
+    pla
+    jsr native_fbl_restore
+native_fbl_contact:
+    ldx.b tcc__r4
+    lda.l $7e0018,x             ; nocontact
+    and #255
+    bne native_fbl_next
+    lda.l native_boss_contact_possible
+    beq native_fbl_next
+    jsr native_fbl_save
+    pea $7e
+    pei (tcc__r4)
+    jsl native_fboss_touch
+    rep #$30
+    pla
+    pla
+    jsr native_fbl_restore
+native_fbl_next:
+    lda.b tcc__r4
+    clc
+    adc #28
+    sta.b tcc__r4
+    inc.b tcc__r5
+    lda.b tcc__r5
+    cmp #8
+    bcs +
+    brl native_fbl_loop
++   lda.b tcc__r4h
+    sta.b tcc__r0
+    ply
+    plx
+    plb
+    plp
+    rtl
+; C calls clobber the tcc registers: keep r4..r6 in a bank $7f save area.
+native_fbl_save:
+    lda.b tcc__r4
+    sta.l native_fbl_regs
+    lda.b tcc__r5
+    sta.l native_fbl_regs+2
+    lda.b tcc__r4h
+    sta.l native_fbl_regs+4
+    rts
+native_fbl_restore:
+    rep #$30
+    lda.l native_fbl_regs
+    sta.b tcc__r4
+    lda.l native_fbl_regs+2
+    sta.b tcc__r5
+    lda.l native_fbl_regs+4
+    sta.b tcc__r4h
+    rts
+    .dl native_fboss_update_slow
+.ENDS
+
+.BASE $C0
+.SECTION "native_pj_update" SUPERFREE
+; Boss projectile pool tick (C reference: native_pj_update_slow). Bullets are
+; stepped, moved, culled and contact-tested here; every other kind runs the C
+; loop body (native_pj_update_one) in slot order.
+native_pj_update:
+    php
+    phb
+    phx
+    phy
+    rep #$30
+    lda.l native_pj_live
+    bne +
+    brl native_pju_return
++   jsl native_boss_contact_snapshot
+    rep #$30
+    lda.l frame
+    and #1
+    eor #1
+    sta.l native_pju_small
+    lda.l level_bullet_speed
+    and #255
+    cmp #3
+    bcs +
+    lda #0
+    bra ++
++   cmp #7
+    bcc +
+    lda #3
+    bra ++
++   sec
+    sbc #3
+++  sta.l native_pju_lvl
+    ldx #0
+    lda #40
+    sta.b tcc__r5
+native_pju_loop:
+    lda.l native_pj,x
+    and #255
+    bne +
+    brl native_pju_next
++   cmp #3
+    beq +
+    brl native_pju_other
++   ; bullet: phase step from bullet_cycle[((lvl*32+dir)*4+phase)*2]
+    lda.l native_pju_lvl
+    xba
+    and #$ff00
+    sta.b tcc__r2
+    lda.l native_pj+24,x
+    and #255
+    asl a
+    asl a
+    asl a
+    clc
+    adc.b tcc__r2
+    sta.b tcc__r2
+    lda.l native_pj+25,x
+    and #255
+    sta.b tcc__r3
+    asl a
+    clc
+    adc.b tcc__r2
+    txy
+    tax
+    lda.l bullet_cycle,x
+    tyx
+    sta.l native_pj+6,x
+    lda.b tcc__r3
+    inc a
+    and #3
+    sep #$20
+    sta.l native_pj+25,x
+    rep #$20
+    and #1
+    beq +
+    lda #$126
+    sta.l native_pj+20,x
+    lda #8
+    bra ++
++   lda #$127
+    sta.l native_pj+20,x
+    lda #7
+++  sep #$20
+    sta.l native_pj+22,x
+    rep #$20
+    ; move
+    lda.l native_pj+6,x
+    and #255
+    cmp #128
+    bcc +
+    ora #$ff00
++   clc
+    adc.l native_pj+2,x
+    sta.l native_pj+2,x
+    lda.l native_pj+7,x
+    and #255
+    cmp #128
+    bcc +
+    ora #$ff00
++   clc
+    adc.l native_pj+4,x
+    sta.l native_pj+4,x
+    sec
+    sbc #$30                    ; x < $30 || x >= $1C0
+    cmp #$190
+    bcs native_pju_kill
+    lda.l native_pj+2,x
+    cmp #$f1                    ; y < 0 || y >= $F1
+    bcs native_pju_kill
+    lda.l native_pju_small
+    beq native_pju_next
+    lda.l native_pj+12,x
+    and #255
+    beq native_pju_next
+    lda.l native_boss_contact_possible
+    beq native_pju_next
+    lda #native_pj_contact
+    sta.b tcc__r9
+    lda #:native_pj_contact
+    bra native_pju_call
+native_pju_kill:
+    lda #native_pj_kill_ext
+    sta.b tcc__r9
+    lda #:native_pj_kill_ext
+    bra native_pju_call
+native_pju_other:
+    lda #native_pj_update_one
+    sta.b tcc__r9
+    lda #:native_pj_update_one
+native_pju_call:
+    ; C call fn(Pj *p) through a pushed return + RTL trampoline.
+    sta.b tcc__r10
+    phx
+    lda.b tcc__r5
+    pha
+    pea :native_pj
+    txa
+    clc
+    adc #native_pj
+    pha
+    phk
+    per native_pju_back-1
+    sep #$20
+    lda.b tcc__r10
+    pha
+    rep #$20
+    lda.b tcc__r9
+    dec a
+    pha
+    rtl
+native_pju_back:
+    rep #$30
+    pla
+    pla
+    pla
+    sta.b tcc__r5
+    plx
+native_pju_next:
+    txa
+    clc
+    adc #32
+    tax
+    dec.b tcc__r5
+    beq native_pju_return
+    brl native_pju_loop
+native_pju_return:
+    ply
+    plx
+    plb
+    plp
+    rtl
+    .dl native_pj_update_slow
+.ENDS
+
+.BASE $C0
+.SECTION "native_collect_shots" SUPERFREE
+; Snapshot player contact points and the flying-shot list in one 65816 pass.
+native_collect_shots:
+    php
+    phb
+    phx
+    phy
+    rep #$30
+    sep #$20
+    lda #$7e
+    pha
+    plb
+    rep #$20
+    lda.w players
+    cmp #1
+    sep #$20
+    beq +
+    lda #0
+    bra ++
++   lda #1
+++  sta.w pl_alive
+    rep #$20
+    lda.w players+6
+    clc
+    adc #16
+    sep #$20
+    sta.w pl_y
+    rep #$20
+    lda.w players+4
+    clc
+    adc #96
+    lsr a
+    sep #$20
+    sta.w pl_x2
+    rep #$20
+    lda.w players+284
+    cmp #1
+    sep #$20
+    beq +
+    lda #0
+    bra ++
++   lda #1
+++  sta.w pl_alive+1
+    rep #$20
+    lda.w players+290
+    clc
+    adc #16
+    sep #$20
+    sta.w pl_y+1
+    rep #$20
+    lda.w players+288
+    clc
+    adc #96
+    lsr a
+    sep #$20
+    sta.w pl_x2+1
+    rep #$20
+    lda #$7fff
+    sta.w native_shots_x0
+    sta.w native_shots_y0
+    lda #$8001
+    sta.w native_shots_x1
+    sta.w native_shots_y1
+    stz.w native_live_shots
+    stz.w native_live_p2
+    lda #36
+    sta.b tcc__r4
+    lda #0
+    sta.b tcc__r5
+    ldy #0
+native_cs_player:
+    lda #9
+    sta.b tcc__r3
+native_cs_shot:
+    ldx.b tcc__r4
+    lda.w players+8,x
+    and #255
+    cmp #1
+    beq +
+    brl native_cs_next
++   lda.w players,x
+    clc
+    adc #8
+    sta.b tcc__r0
+    lda.w players+2,x
+    clc
+    adc #8
+    sta.b tcc__r1
+    txa
+    clc
+    adc #players
+    sta.w native_live_shots_arr,y
+    lda #$7e
+    sta.w native_live_shots_arr+2,y
+    lda.b tcc__r0
+    sta.w native_live_shots_arr+4,y
+    lda.b tcc__r1
+    sta.w native_live_shots_arr+6,y
+    lda.w players+12,x
+    and #255
+    sta.b tcc__r2
+    sta.w native_live_shots_arr+8,y
+    lda.b tcc__r0
+    sec
+    sbc.b tcc__r2
+    sta.b tcc__r9
+    sec
+    sbc.w native_shots_x0
+    bvc +
+    eor #$8000
++   bpl +
+    lda.b tcc__r9
+    sta.w native_shots_x0
++   lda.b tcc__r0
+    clc
+    adc.b tcc__r2
+    sta.b tcc__r9
+    sec
+    sbc.w native_shots_x1
+    bvc +
+    eor #$8000
++   beq +
+    bmi +
+    lda.b tcc__r9
+    sta.w native_shots_x1
++   lda.w players+13,x
+    and #255
+    sta.b tcc__r2
+    sta.w native_live_shots_arr+10,y
+    lda.b tcc__r1
+    sec
+    sbc.b tcc__r2
+    sta.b tcc__r9
+    sec
+    sbc.w native_shots_y0
+    bvc +
+    eor #$8000
++   bpl +
+    lda.b tcc__r9
+    sta.w native_shots_y0
++   lda.b tcc__r1
+    clc
+    adc.b tcc__r2
+    sta.b tcc__r9
+    sec
+    sbc.w native_shots_y1
+    bvc +
+    eor #$8000
++   beq +
+    bmi +
+    lda.b tcc__r9
+    sta.w native_shots_y1
++   tya
+    clc
+    adc #12
+    tay
+    lda.w native_live_shots
+    inc a
+    sta.w native_live_shots
+native_cs_next:
+    lda.b tcc__r4
+    clc
+    adc #22
+    sta.b tcc__r4
+    dec.b tcc__r3
+    beq +
+    brl native_cs_shot
++   inc.b tcc__r5
+    lda.b tcc__r5
+    cmp #1
+    bne +
+    lda.w native_live_shots
+    sta.w native_live_p2
+    lda #320
+    sta.b tcc__r4
+    brl native_cs_player
++   ply
+    plx
+    plb
+    plp
+    rtl
+    .dl native_collect_shots_slow,native_collect_contacts
 .ENDS
 
 .BASE $C0
@@ -1901,6 +2924,73 @@ native_big_empty:
     sta.b tcc__r0
 native_big_lru_done:
     plx
+    plp
+    rtl
+.ENDS
+
+.BASE $C0
+.SECTION "native_panel_speed" SUPERFREE
+; Write one player's speed meter straight into the SNES 32-column window shadow.
+; MD row 27 keeps cells 0 and 3 of each 4-cell segment (native_panel_cells), so
+; the 3 segments land on 6 cells from column 8 (P1) or 24 (P2). Called once per
+; flash phase.
+native_panel_speed:
+    php
+    phb
+    phx
+    phy
+    rep #$30
+    sep #$20
+    lda #$7e
+    pha
+    plb
+    rep #$20
+    lda 10,s
+    bne +
+    ldx #1744              ; (27*32 + 8) * 2
+    bra ++
++   ldx #1776              ; (27*32 + 24) * 2
+++  lda 12,s
+    and #255
+    sta.b tcc__r3
+    lda 13,s
+    and #255
+    beq +
+    lda #24
++   tay
+    lda #0
+    sta.b tcc__r0
+native_panel_speed_loop:
+    lda.b tcc__r0
+    cmp.b tcc__r3
+    bcs native_panel_speed_blank
+    lda.w native_speed_cache,y
+    sta.w hud_map,x
+    lda.w native_speed_cache+6,y
+    sta.w hud_map+2,x
+    bra native_panel_speed_next
+native_panel_speed_blank:
+    stz.w hud_map,x
+    stz.w hud_map+2,x
+native_panel_speed_next:
+    inx
+    inx
+    inx
+    inx
+    tya
+    clc
+    adc #8
+    tay
+    inc.b tcc__r0
+    lda.b tcc__r0
+    cmp #3
+    bcc native_panel_speed_loop
+    lda.w hud_dirty+2
+    ora #$0800
+    sta.w hud_dirty+2
+    ply
+    plx
+    plb
     plp
     rtl
 .ENDS
@@ -2243,8 +3333,9 @@ native_weapon_linear:
     lda 14,s
     and #255
     tay
-    beq native_linear_return
-    lda 10,s
+    bne +
+    brl native_linear_return
++   lda 10,s
     clc
     adc #36
     tax
@@ -2256,23 +3347,54 @@ native_weapon_linear:
     lda 12,s
     pha
 native_linear_loop:
+    ; native_linear_slot inlined: shot_move (active 1) / explode_tick (2+)
     lda.w 8,x
     and #255
     beq native_linear_next
-    phx
-    phy
-    lda 5,s
-    pha
-    txa
-    pha
-    jsl native_linear_slot
-    rep #$30
-    tsc
+    cmp #1
+    bne native_linear_tick
+    lda.w 2,x
     clc
-    adc #4
-    tcs
-    ply
-    plx
+    adc.w 6,x
+    sta.w 2,x
+    clc
+    adc #16
+    cmp #$f4                    ; (u16)(y + 16) >= $F4: off screen
+    bcs native_linear_free
+    lda.w 0,x
+    clc
+    adc.w 4,x
+    sta.w 0,x
+    clc
+    adc #96-$30                 ; (u16)(x + 96 - $30) >= $190: off screen
+    cmp #$190
+    bcs native_linear_free
+    jsr native_linear_terrain
+    bra native_linear_next
+native_linear_free:
+    sep #$20
+    stz.w 8,x
+    rep #$20
+    bra native_linear_next
+native_linear_tick:
+    ; 16-bit compares only: WLA sizes immediates from the textually previous
+    ; sep/rep, which is wrong at branch targets reached in the other mode.
+    lda.w 10,x
+    dec a
+    sep #$20
+    sta.w 10,x
+    rep #$20
+    and #255
+    bne +
+    sep #$20
+    stz.w 8,x
+    rep #$20
+    bra native_linear_next
++   cmp #10
+    beq +
+    cmp #5
+    bne native_linear_next
++   inc.w 16,x
 native_linear_next:
     txa
     clc
@@ -2287,7 +3409,65 @@ native_linear_return:
     plb
     plp
     rtl
-    .dl native_linear_slow
+; terrain_solid(probe_x + x, probe_y + y) -> shot_explode. X = shot (DB bank).
+native_linear_terrain:
+    lda.w 0,x
+    clc
+    adc.l native_probe_x
+    cmp #4096
+    bcs native_lt_done
+    sta.b tcc__r1
+    lda.w 2,x
+    clc
+    adc.l native_probe_y
+    cmp #4096
+    bcs native_lt_done
+    and #$ff0
+    asl a
+    sta.b tcc__r0h
+    lda.b tcc__r1
+    lsr a
+    lsr a
+    lsr a
+    lsr a
+    lsr a
+    lsr a
+    lsr a
+    clc
+    adc.b tcc__r0h
+    phx
+    tax
+    lda.l terrain,x
+    sta.b tcc__r0h
+    lda.b tcc__r1
+    lsr a
+    lsr a
+    lsr a
+    lsr a
+    and #7
+    tax
+    lda.l native_terrain_bits,x
+    plx
+    and.b tcc__r0h
+    and #255
+    beq native_lt_done
+    lda.w 8,x                   ; shot_explode: active 2, life 16, code $1C, colour 5
+    and #$ff00
+    ora #2
+    sta.w 8,x
+    lda.w 10,x
+    and #$ff00
+    ora #16
+    sta.w 10,x
+    lda.w 18,x
+    and #$ff00
+    ora #5
+    sta.w 18,x
+    lda #$1c
+    sta.w 16,x
+native_lt_done:
+    rts
+    .dl native_linear_slow,native_linear_slot
 native_final_draw:
     php
     phb
@@ -2357,17 +3537,130 @@ pj_draw:
     phy
     rep #$30
     lda.l native_pj_live
-    beq native_pj_draw_end
-    ldx #0
-    ldy #40
+    bne +
+    brl native_pj_draw_end
++   lda #0
+    sta.b tcc__r4
+    lda #40
+    sta.b tcc__r5
 native_pj_draw_loop:
+    ldx.b tcc__r4
     lda.l native_pj,x
     and #255
-    beq native_pj_draw_next
+    bne +
+    brl native_pj_draw_next
++   lda.l native_pj+20,x
+    bne +
+    brl native_pj_draw_next
++   lda.l native_pj,x
+    and #255
+    cmp #4
+    bne +
+    brl native_pj_draw_big
++   lda.l native_pj+2,x
+    sec
+    sbc #16
+    sta.b tcc__r2
+    lda.l native_pj+4,x
+    sec
+    sbc #96
+    sec
+    sbc.l boss_shift
+    sta.b tcc__r1
+    cmp #17
+    bcs +
+    brl native_pj_draw_next
++   cmp #288
+    bcc +
+    brl native_pj_draw_next
++   lda.b tcc__r2
+    clc
+    adc #15
+    cmp #239
+    bcc +
+    brl native_pj_draw_next
++
+    lda.l native_pj+22,x
+    and #15
+    asl a
+    tax
+    lda.l native_colour_key,x
+    sta.b tcc__r0
+    ldx.b tcc__r4
     lda.l native_pj+20,x
-    beq native_pj_draw_next
+    and #2047
+    ora.b tcc__r0
+    sta.b tcc__r0
+    lda.b tcc__r0
+    tax
+    sep #$20
+    lda.l native_sprite_hint,x
+    and #255
+    bne +
+    rep #$20
+    brl native_pj_draw_fallback
++   dec a
+    rep #$20
+    and #255
+    asl a
+    tax
+    lda.l native_spr_stamp
+    sta.l native_small_used,x
+    lda.l native_small_attributes,x
+    sta.b tcc__r3
+    lda.b tcc__r1
+    sec
+    sbc #32
+    sta.b tcc__r1
+    lda.l native_spr_count
+    cmp #128
+    bcc +
+    brl native_pj_draw_fallback
++
+    asl a
+    asl a
+    sta.b tcc__r0
+    lda.l native_spr_count
+    inc a
+    sta.l native_spr_count
+    ldx.b tcc__r0
+    sep #$20
+    lda.b tcc__r1
+    sta.l oamMemory,x
+    lda.b tcc__r2
+    sta.l oamMemory+1,x
+    rep #$20
+    lda.b tcc__r3
+    sta.l oamMemory+2,x
+    lda.b tcc__r1
+    and #$0100
+    bne +
+    brl native_pj_draw_next
++   lda.b tcc__r0
+    and #12
+    inc a
+    tax
+    lda.l native_obj_mask,x
+    and #255
+    sta.b tcc__r1
+    lda.b tcc__r0
+    lsr a
+    lsr a
+    lsr a
+    lsr a
+    tax
+    sep #$20
+    lda.b tcc__r1
+    ora.l oamMemory+512,x
+    sta.l oamMemory+512,x
+    rep #$20
+    brl native_pj_draw_next
+native_pj_draw_big:
+    lda.b tcc__r4
+    pha
+    lda.b tcc__r5
+    pha
     phx
-    phy
     sep #$20
     lda #0
     pha
@@ -2388,29 +3681,65 @@ native_pj_draw_loop:
     rep #$20
     lda.l native_pj+20,x
     pha
-    lda.l native_pj,x
-    and #255
-    cmp #4
-    beq native_pj_draw_big
-    jsl spr_16
-    bra native_pj_draw_clean
-native_pj_draw_big:
     jsl spr_32
-native_pj_draw_clean:
     rep #$30
     tsc
     clc
     adc #8
     tcs
-    ply
     plx
+    pla
+    sta.b tcc__r5
+    pla
+    sta.b tcc__r4
+    bra native_pj_draw_next
+native_pj_draw_fallback:
+    lda.b tcc__r4
+    pha
+    lda.b tcc__r5
+    pha
+    ldx.b tcc__r4
+    phx
+    sep #$20
+    lda #0
+    pha
+    rep #$20
+    lda.l native_pj+2,x
+    sec
+    sbc #16
+    pha
+    lda.l native_pj+4,x
+    sec
+    sbc #96
+    sec
+    sbc.l boss_shift
+    pha
+    sep #$20
+    lda.l native_pj+22,x
+    pha
+    rep #$20
+    lda.l native_pj+20,x
+    pha
+    jsl spr_16
+    rep #$30
+    tsc
+    clc
+    adc #8
+    tcs
+    plx
+    pla
+    sta.b tcc__r5
+    pla
+    sta.b tcc__r4
 native_pj_draw_next:
-    txa
+    lda.b tcc__r4
     clc
     adc #32
-    tax
-    dey
-    bne native_pj_draw_loop
+    sta.b tcc__r4
+    dec.b tcc__r5
+    beq +
+    brl native_pj_draw_loop
++
 native_pj_draw_end:
     ply
     plx
@@ -2707,14 +4036,113 @@ native_weapon_shots:
     sbc #players
     clc
     adc #36
-    tax
-    ldy #9
+    sta.b tcc__r4
+    lda #9
+    sta.b tcc__r5
 native_weapon_draw_loop:
+    ldx.b tcc__r4
     lda.l players+8,x
     and #255
-    beq native_weapon_draw_next
+    bne +
+    brl native_weapon_draw_next
++   lda.l players,x
+    cmp #17
+    bcs +
+    brl native_weapon_draw_next
++   cmp #288
+    bcc +
+    brl native_weapon_draw_next
++   lda.l players+2,x
+    clc
+    adc #15
+    cmp #239
+    bcc +
+    brl native_weapon_draw_next
++   lda.l players+18,x
+    and #15
+    asl a
+    tax
+    lda.l native_colour_key,x
+    sta.b tcc__r0
+    ldx.b tcc__r4
+    lda.l players+16,x
+    and #2047
+    ora.b tcc__r0
+    sta.b tcc__r0
+    lda.b tcc__r0
+    tax
+    sep #$20
+    lda.l native_sprite_hint,x
+    and #255
+    bne +
+    rep #$20
+    brl native_weapon_draw_fallback
++   dec a
+    rep #$20
+    and #255
+    asl a
+    tax
+    lda.l native_spr_stamp
+    sta.l native_small_used,x
+    lda.l native_small_attributes,x
+    sta.b tcc__r3
+    ldx.b tcc__r4
+    lda.l players,x
+    sec
+    sbc #32
+    sta.b tcc__r1
+    lda.l players+2,x
+    sta.b tcc__r2
+    lda.l native_spr_count
+    cmp #128
+    bcc +
+    brl native_weapon_draw_fallback
++
+    asl a
+    asl a
+    sta.b tcc__r0
+    lda.l native_spr_count
+    inc a
+    sta.l native_spr_count
+    ldx.b tcc__r0
+    sep #$20
+    lda.b tcc__r1
+    sta.l oamMemory,x
+    lda.b tcc__r2
+    sta.l oamMemory+1,x
+    rep #$20
+    lda.b tcc__r3
+    sta.l oamMemory+2,x
+    lda.b tcc__r1
+    and #$0100
+    bne +
+    brl native_weapon_draw_next
++   lda.b tcc__r0
+    and #12
+    inc a
+    tax
+    lda.l native_obj_mask,x
+    and #255
+    sta.b tcc__r1
+    lda.b tcc__r0
+    lsr a
+    lsr a
+    lsr a
+    lsr a
+    tax
+    sep #$20
+    lda.b tcc__r1
+    ora.l oamMemory+512,x
+    sta.l oamMemory+512,x
+    rep #$20
+    brl native_weapon_draw_next
+native_weapon_draw_fallback:
+    lda.b tcc__r4
+    pha
+    lda.b tcc__r5
+    pha
+    ldx.b tcc__r4
     phx
-    phy
     sep #$20
     lda #0
     pha
@@ -2735,16 +4163,20 @@ native_weapon_draw_loop:
     clc
     adc #8
     tcs
-    ply
     plx
+    pla
+    sta.b tcc__r5
+    pla
+    sta.b tcc__r4
 native_weapon_draw_next:
-    txa
     clc
+    lda.b tcc__r4
     adc #22
-    tax
-    dey
-    bne native_weapon_draw_loop
-    ply
+    sta.b tcc__r4
+    dec.b tcc__r5
+    beq +
+    brl native_weapon_draw_loop
++   ply
     plx
     plp
     rtl
@@ -2903,15 +4335,6 @@ native_panel_probe:
     bne +
     brl native_panel_dirty
 +
-    lda.l frame
-    and #12
-    sta.b tcc__r2
-    lda.l native_hud_snapshot+54
-    and #255
-    cmp.b tcc__r2
-    beq +
-    brl native_panel_dirty
-+
     ldy #0
     ldx #0
 native_panel_cmp:
@@ -2976,6 +4399,20 @@ native_panel_stats:
     beq +
     brl native_panel_dirty
 +
+    lda.l frame
+    and #12
+    sta.b tcc__r2
+    lda.l native_hud_snapshot+54
+    and #255
+    cmp.b tcc__r2
+    beq native_panel_unchanged
+    sep #$20
+    lda.b tcc__r2
+    sta.l native_hud_snapshot+54
+    rep #$20
+    lda #2
+    bra native_panel_return
+native_panel_unchanged:
     lda #0
     bra native_panel_return
 native_panel_dirty:
@@ -3203,8 +4640,9 @@ native_enemy_draw_small:
     phy
     rep #$30
     lda 14,s
-    beq native_enemy_small_return
-    tay
+    bne +
+    brl native_enemy_small_return
++   tay
     asl a
     asl a
     clc
@@ -3228,19 +4666,120 @@ native_enemy_draw_small:
     clc
     adc 14,s
     tax
+    stx.b tcc__r4
+    sty.b tcc__r5
 native_enemy_small_loop:
-    txa
+    lda.b tcc__r4
     cmp 3,s
     bne +
     lda 1,s
-    tax
-+   lda.l $7e0000,x
+    sta.b tcc__r4
++   ldx.b tcc__r4
+    lda.l $7e0000,x
     and #255
-    beq native_enemy_small_next
+    bne +
+    brl native_enemy_small_next
++   lda.l $7e000c,x
+    bne +
+    brl native_enemy_small_next
++   lda.l $7e0004,x
+    cmp #17
+    bcs +
+    brl native_enemy_small_next
++   cmp #288
+    bcc +
+    brl native_enemy_small_next
++   lda.l $7e0006,x
+    clc
+    adc #15
+    cmp #239
+    bcc +
+    brl native_enemy_small_next
++   lda.l $7e000b,x
+    and #15
+    asl a
+    tax
+    lda.l native_colour_key,x
+    sta.b tcc__r0
+    ldx.b tcc__r4
     lda.l $7e000c,x
-    beq native_enemy_small_next
+    and #2047
+    ora.b tcc__r0
+    sta.b tcc__r0
+    lda.b tcc__r0
+    tax
+    sep #$20
+    lda.l native_sprite_hint,x
+    and #255
+    bne +
+    rep #$20
+    brl native_enemy_small_fallback
++   dec a
+    rep #$20
+    and #255
+    asl a
+    tax
+    lda.l native_spr_stamp
+    sta.l native_small_used,x
+    lda.l native_small_attributes,x
+    sta.b tcc__r3
+    ldx.b tcc__r4
+    lda.l $7e0004,x
+    sec
+    sbc #32
+    sta.b tcc__r1
+    lda.l $7e0006,x
+    sta.b tcc__r2
+    lda.l native_spr_count
+    cmp #128
+    bcc +
+    brl native_enemy_small_fallback
++
+    asl a
+    asl a
+    sta.b tcc__r0
+    lda.l native_spr_count
+    inc a
+    sta.l native_spr_count
+    ldx.b tcc__r0
+    sep #$20
+    lda.b tcc__r1
+    sta.l oamMemory,x
+    lda.b tcc__r2
+    sta.l oamMemory+1,x
+    rep #$20
+    lda.b tcc__r3
+    sta.l oamMemory+2,x
+    lda.b tcc__r1
+    and #$0100
+    bne +
+    brl native_enemy_small_next
++   lda.b tcc__r0
+    and #12
+    inc a
+    tax
+    lda.l native_obj_mask,x
+    and #255
+    sta.b tcc__r1
+    lda.b tcc__r0
+    lsr a
+    lsr a
+    lsr a
+    lsr a
+    tax
+    sep #$20
+    lda.b tcc__r1
+    ora.l oamMemory+512,x
+    sta.l oamMemory+512,x
+    rep #$20
+    brl native_enemy_small_next
+native_enemy_small_fallback:
+    lda.b tcc__r4
+    pha
+    lda.b tcc__r5
+    pha
+    ldx.b tcc__r4
     phx
-    phy
     sep #$20
     lda #0
     pha
@@ -3261,16 +4800,20 @@ native_enemy_small_loop:
     clc
     adc #8
     tcs
-    ply
     plx
+    pla
+    sta.b tcc__r5
+    pla
+    sta.b tcc__r4
 native_enemy_small_next:
-    txa
+    lda.b tcc__r4
     clc
     adc #40
-    tax
-    dey
-    bne native_enemy_small_loop
-    pla
+    sta.b tcc__r4
+    dec.b tcc__r5
+    beq +
+    brl native_enemy_small_loop
++   pla
     pla
 native_enemy_small_return:
     ply

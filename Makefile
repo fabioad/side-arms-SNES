@@ -67,6 +67,11 @@ check-collision: all
 
 .PHONY: check-native check-ui
 check-native: all
+	$(PYTHON) -u tools/qa_input_native.py
+	$(PYTHON) -u tools/qa_collect_native.py
+	$(PYTHON) -u tools/qa_collide_native.py
+	$(PYTHON) -u tools/qa_pj_native.py
+	$(PYTHON) -u tools/qa_fboss_native.py
 	$(PYTHON) -u tools/qa_collision_native.py
 	$(PYTHON) -u tools/qa_enemy_native.py
 	$(PYTHON) -u tools/qa_sprite_native.py

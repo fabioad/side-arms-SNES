@@ -450,6 +450,8 @@ void hud_panel(const HudPanel *p)
     if (!p->on) { hud_panel_off(); return; }
     if (!cur.on) {
         memset(&cur, 0xFF, sizeof(cur));
+        /* 0xFF is true for bool: force the bar state through its first-time setup */
+        for (u16 i = 0; i < 2; i++) cur.bar_on[i] = FALSE;
         cur.on = TRUE;
         cur.boss = 0;
         hud_clear(HUD_ROWS_GAME);
