@@ -11,6 +11,7 @@ static u16 glyph_keys[192],glyph_entries[192],glyph_count;
 static u32 forced_rows;
 static bool panel_active;
 extern const u8 snes_font_tiles[];
+extern const u8 native_bar_tiles[];
 extern u8 native_glyph_hint[16384];
 static u16 glyph(GlyphPool *p,u16 code,u8 col)
 {

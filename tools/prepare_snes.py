@@ -30,6 +30,108 @@ def planar(data):
             for y in range(8): out.extend((planes[a][y],planes[b][y]))
     return bytes(out)
 
+def compact_bar_tiles():
+    """Weapon bar tiles for the 32-column SNES window: 4 states x 5 slots x 3 tiles.
+
+    The arcade labels (BIT / S.G. / M.B.L. / 3WAY / AUTO) are 32-px bitmaps in
+    fe_bar_tiles; the SNES HUD gives each player 16 cells, so each label is
+    re-typeset with 1-px letter gaps, fitted to a 24-px box (1-px border) and
+    sliced into 3 tiles.  5 labels = 15 tiles per player, all 60 state tiles
+    stay resident in the free 448..511 window-tile block (no logo overlap)."""
+    raw = (UP / 'res/generated/fe_bar_tiles.bin').read_bytes()
+    assert len(raw) == 4 * 20 * 32
+
+    def tile_px(b):
+        return [[(b[y * 4 + x // 2] >> (4 if x % 2 == 0 else 0)) & 15
+                 for x in range(8)] for y in range(8)]
+
+    def planar_tile(px):
+        out = bytearray()
+        planes = [[0] * 8 for _ in range(4)]
+        for y in range(8):
+            for x in range(8):
+                v = px[y][x]
+                bit = 1 << (7 - x)
+                for p in range(4):
+                    if v & (1 << p): planes[p][y] |= bit
+        for a, b in ((0, 1), (2, 3)):
+            for y in range(8):
+                out += bytes((planes[a][y], planes[b][y]))
+        return bytes(out)
+
+    # The arcade glyphs use 2-px stems and are 6-8 px wide, so M.B.L. / 3WAY /
+    # AUTO (27-29 px) cannot be squeezed into 22 px without dropping strokes.
+    # Re-letter them with a 1-px-stroke font in the same pens: ink, then the
+    # arcade's dark drop shadow on the right of every ink run.
+    font = {
+        'B': ['###.', '#..#', '###.', '#..#', '###.'],
+        'I': ['###', '.#.', '.#.', '.#.', '###'],
+        'T': ['#####', '..#..', '..#..', '..#..', '..#..'],
+        'S': ['.###', '#...', '.##.', '...#', '###.'],
+        'G': ['.###', '#...', '#.##', '#..#', '.###'],
+        'M': ['#...#', '##.##', '#.#.#', '#...#', '#...#'],
+        'L': ['#...', '#...', '#...', '#...', '####'],
+        '3': ['###.', '...#', '.##.', '...#', '###.'],
+        'W': ['#...#', '#...#', '#.#.#', '##.##', '#...#'],
+        'A': ['.##.', '#..#', '####', '#..#', '#..#'],
+        'Y': ['#...#', '.#.#.', '..#..', '..#..', '..#..'],
+        'U': ['#..#', '#..#', '#..#', '#..#', '.##.'],
+        'O': ['.##.', '#..#', '#..#', '#..#', '.##.'],
+        '.': ['.', '.', '.', '.', '#'],
+    }
+    labels = ('BIT', 'S.G.', 'M.B.L.', '3WAY', 'AUTO')
+    inner = 22
+
+    blob = bytearray()
+    for st in range(4):
+        tiles = [tile_px(raw[(st * 20 + i) * 32:(st * 20 + i + 1) * 32]) for i in range(20)]
+        for s in range(5):
+            grid = [[0] * 32 for _ in range(8)]
+            for i in range(4):
+                t = tiles[s * 4 + i]
+                for y in range(8):
+                    for x in range(8):
+                        grid[y][i * 8 + x] = t[y][x]
+            border, bg = grid[0][0], grid[1][1]
+            shadow = 7
+            inks = {}
+            for y in range(2, 7):
+                for x in range(1, 31):
+                    v = grid[y][x]
+                    if v not in (bg, shadow): inks[v] = inks.get(v, 0) + 1
+            ink = max(inks, key=inks.get) if inks else bg   # flash state: ink == bg
+            ink_px = [[False] * inner for _ in range(5)]
+            text_w = sum(len(font[c][0]) + 1 for c in labels[s])
+            assert text_w <= inner, (labels[s], text_w)
+            pos = (inner - text_w) // 2
+            for c in labels[s]:
+                g = font[c]
+                for y in range(5):
+                    for x, ch in enumerate(g[y]):
+                        if ch == '#': ink_px[y][pos + x] = True
+                pos += len(g[0]) + 1
+            out = [[border] * 24 for _ in range(8)]
+            for y in range(1, 7):
+                for x in range(inner):
+                    out[y][1 + x] = bg
+            for y in range(5):
+                for x in range(inner):
+                    prev = x > 0 and ink_px[y][x - 1]
+                    if ink == bg:
+                        # Flash state: the arcade ink vanishes into the box and
+                        # only its 2-px shadow outline stays; with 1-px strokes a
+                        # shadow-only glyph breaks apart, so show the whole
+                        # letter (shadow-offset) in the shadow pen instead.
+                        if prev: out[2 + y][1 + x] = shadow
+                    elif ink_px[y][x]:
+                        out[2 + y][1 + x] = ink
+                    elif prev:
+                        out[2 + y][1 + x] = shadow
+            for k in range(3):
+                blob += planar_tile([[out[y][k * 8 + x] for x in range(8)] for y in range(8)])
+    assert len(blob) == 4 * 5 * 3 * 32
+    return bytes(blob)
+
 def native_boss_banks():
     """Move the MD boss cache's already-converted patterns into native ROM banks.
 
@@ -710,9 +812,8 @@ static void menu_draw(void) { for(u16 i=0;i<n_items;i++) menu_draw_row(i); }
                     if local>=16:valid=False
                     c=4+player*16+local
                 elif r==26:
-                    k=local&3
-                    if k==3:valid=False
-                    c=4+player*16+(local>>2)*3+k
+                    if local<15:c=4+player*16+local
+                    else:valid=False
                 elif local<8:c=4+player*16+local
                 else:
                     local-=8;k=local&3
@@ -721,7 +822,8 @@ static void menu_draw(void) { for(u16 i=0;i<n_items;i++) menu_draw_row(i); }
             c-=4
             panel_cells.append((r*32+c)*2 if valid and 0<=c<32 else 65535)
     panel_data=struct.pack('<1120H',*panel_cells)
-    for name,data in [('snes_stars',star),('snes_star_map',smap),('native_panel_cells',panel_data)]:
+    for name,data in [('snes_stars',star),('snes_star_map',smap),('native_panel_cells',panel_data),
+                      ('native_bar_tiles',compact_bar_tiles())]:
         (DEST/'res'/f'{name}.bin').write_bytes(data)
         asm += [f'.SECTION "{name}" SUPERFREE',f'{name}:',f'.INCBIN "res/{name}.bin"','.ENDS']
     # Keep bank 55 free for the native routine probes; audio starts in 56.
@@ -805,8 +907,8 @@ def build_hud():
     a=panel.index('static void bar_slot('); b=panel.index('static u16 speed_cache',a)
     panel=panel[:a]+'''static void bar_slot(u16 i,u16 s,u8 state)
 {
-    u16 k,t=193+i*20+s*4; const u8 *src=fe_bar_tiles+(state*20+s*4)*32;
-    for(k=0;k<4;k++) { native_copy(src+k*32,0x4000+(t+k)*16,32); put(COL_P(i)+s*4+k,26,(t+k)|((2+(fe_bar_pal[state]&1))<<10)|0x2000); }
+    u16 k,t=448+state*15+s*3;
+    for(k=0;k<3;k++) put(COL_P(i)+s*3+k,26,(t+k)|((2+(fe_bar_pal[state]&1))<<10)|0x2000);
     cur.slot[i][s]=state;
 }
 \n'''+panel[b:]
@@ -897,6 +999,13 @@ void hud_panel(const HudPanel *p)
 }
 '''
     s=re.sub(r'(?i)(0x[0-9a-f]+|\b[0-9]+)UL\b',r'\1ULL',s)
-    (DEST/'src/hud.c').write_text(lower(s))
+    s=lower(s)
+    # The compact weapon-bar tile set lives at window tiles 448..507; Home's
+    # "MD" subtitle reuses the start of that block, so reload it whenever the
+    # in-game panel starts.
+    old='        cur.boss = 0;\n        hud_clear(HUD_ROWS_GAME);'
+    assert old in s
+    s=s.replace(old,'        cur.boss = 0;\n        native_copy(native_bar_tiles,0x4000+448*16,60*32);\n        hud_clear(HUD_ROWS_GAME);')
+    (DEST/'src/hud.c').write_text(s)
 
 if __name__=='__main__': stage()
