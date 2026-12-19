@@ -241,6 +241,16 @@ def stage():
         s=p.read_text()
         s=re.sub(r'__attribute__\s*\(\((?:[^()]|\([^()]*\))*\)\)', '', s)
         s=re.sub(r'^#pragma weak .*$', '', s, flags=re.M)
+        # Section rects overlap; enter each section in its own first zone so the
+        # previous section's tall/wide zone does not keep its tile set/palette.
+        if p.name=='level.c':
+            s=s.replace('#include "gen/assets.h"','#include "bg.h"\n#include "gen/assets.h"',1)
+            old='    apply_dirs();\n    video_set_camera(cam_x(), cam_y());\n}\n\nvoid level_resume'
+            new=('    apply_dirs();\n'
+                 '    bg_set_zone(native_section_zone[section < LEVEL_SECTIONS ? section : 0]);\n'
+                 '    video_set_camera(cam_x(), cam_y());\n}\n\nvoid level_resume')
+            assert old in s, 'level_start layout changed'
+            s=s.replace(old,new,1)
         # The SNES backend owns the sprite cache; the MD boss cache aliases BG VRAM.
         if p.name=='boss.c':
             s=s.replace('#include "gen/assets.h"','#include "gen/assets.h"\nextern void native_boss_contact_snapshot(void);\nextern u16 native_boss_contact_possible;')

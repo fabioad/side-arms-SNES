@@ -110,8 +110,9 @@ A para trocar arma, L/R para anterior/próxima arma, X para travar disparo
 e Start para crédito/início. O mapeamento lógico do MD permanece configurável.
 
 **Este ainda não é um port completo nem certificado como fiel.** O desempenho
-atinge 38,69–48,69 atualizações lógicas/s nos 13 cenários de seções/chefes
-de referência, mas ainda não mantém 60/s. O HUD precisa de revisão visual integral em 32 colunas.
+atinge 52,85–59,54 atualizações lógicas/s nos 13 cenários de seções/chefes
+de referência; a jogabilidade contínua chega a 60/s, e o intervalo restante
+vem da carga bloqueante do módulo musical no SPC700 (ver abaixo). O HUD precisa de revisão visual integral em 32 colunas.
 O áudio usa os módulos locais e uma
 tradução parcial dos comandos de efeitos; não reproduz integralmente o driver
 YM2612/PSG do MD. A música $38 (demonstração de patches do Sound Test) ainda
@@ -135,12 +136,18 @@ Os arrays menores são posicionados integralmente dentro de um banco.
 
 O cenário agora transfere apenas as bordas novas quando a câmera avança um
 metatile, mantendo a reconstrução integral para mudanças de zona ou saltos.
+Numa reconstrução integral o plano do cenário é desligado até o mapa e os
+metatiles novos chegarem ao VBlank, em vez de manter o mapa antigo sobre tiles
+parcialmente substituídos; o mesmo intervalo cobre a troca de módulo musical,
+então a transição mostra o campo de estrelas em vez de lixo gráfico. A entrada
+de cada seção também seleciona a primeira zona da própria seção, evitando que
+um retângulo sobreposto da seção anterior imponha sua paleta ao novo cenário.
 O cache de sprites pequenos indexa diretamente código e cor em WRAM e o OAM
 usa uma tabela de máscaras em vez de deslocamentos variáveis. A colisão de
-projéteis usa limites diretos. Essas mudanças preservaram a bateria de seções,
-mas não resolveram o custo total da lógica e da renderização geradas pelo
-compilador 816-tcc; atingir 60 atualizações/s ainda requer trabalho substancial
-nesses caminhos. O driver de áudio também continua pendente.
+projéteis usa limites diretos. A carga do módulo musical ainda bloqueia o laço
+por cerca de 40–70 quadros (o protocolo do SPC700 transfere uma palavra por
+handshake); é o principal intervalo de desempenho restante. O driver de áudio
+também continua pendente.
 
 O parallax Home foi portado: quatro profundidades de estrelas por faixas,
 deslocamento vertical por colunas nas seções 3/6, textura distante da caverna
@@ -158,14 +165,17 @@ estão desativadas na referência MD.
 confere a textura da caverna, paletas, tiles adicionais das rodas e transições
 entre os modos, incluindo cortes de câmera e desligamento. Os 12 casos
 passaram no Snes9x. A amostra Home de 1.500 quadros por seção (1/3/5/6),
-com invulnerabilidade e warps de QA, mediu 47,12 / 46,12 / 38,68 / 30,08
+com invulnerabilidade e warps de QA, mediu 59,76 / 58,80 / 56,76 / 56,80
 atualizações/s com o efeito ligado, sem quadros pretos, DMA tardio ou overflow.
-Com o efeito desligado pelo menu, os quatro cenários mantiveram o modo simples.
+Com o efeito desligado pelo menu, os quatro cenários mediram
+60,00 / 59,80 / 59,64 / 59,60. O modo de colunas agora só reconstrói e envia
+o mapa de 2 KiB quando os bits que escolhem a fase mudam, cerca de quatro
+vezes menos transferências.
 Os quatro cenários Home e os 13 cenários Arcade agora exigem pelo menos 30/s
 nos testes. Esses ensaios não substituem uma
 campanha completa nem testes em hardware real.
 
-A cena de referência da primeira seção alcança **51,04 atualizações/s**,
+A cena de referência da primeira seção alcança **59,98 atualizações/s**,
 medidas em 3.000 quadros de vídeo com invulnerabilidade e sem disparo do
 jogador. A medição anterior à meta de 30/s era 25,72/s; a inicial, 15,06/s.
 A navegação pelos menus, para os mesmos 80 ticks de entrada, passou de
@@ -177,7 +187,7 @@ normalizadas a 60 quadros de vídeo/s.
 
 **30/s é a meta das amostras de referência, não um mínimo garantido em toda partida.**
 Nos 13 cenários de seções/chefes, os mesmos 8.450 ticks passaram de 24.835
-para 11.255 quadros de vídeo. O chefe final com disparos repetidos mediu 30,70/s
+para 8.989 quadros de vídeo. O chefe final com disparos repetidos mediu 59,48/s
 em 6.000 quadros, mantendo o chefe ativo. A amostra de gameplay manteve zero
 quadros pretos, zero DMA tardio, zero overflow e zero timeout de áudio.
 
@@ -193,7 +203,7 @@ usam caminhos nativos 65816, com os caminhos gerais em C preservados.
 As três imagens das rodas gigantes são preparadas durante a construção da ROM.
 Os padrões ficam residentes durante o encontro; cada rotação troca apenas o mapa
 BG2 de 32×32 células. No ensaio Home da seção 2, com os mesmos 6.000 quadros
-e hooks de QA, a vazão passou de 13,34 para 42,78/s. As 104 pausas recorrentes
+e hooks de QA, a vazão passou de 13,34 para 54,54/s. As 104 pausas recorrentes
 de 34 quadros desapareceram; resta uma carga inicial dos padrões de 11 quadros.
 O DMA pode dividir um descritor entre VBlanks e aproveitar o orçamento restante,
 reservando tempo para OAM, paleta e scroll. Os testes diferenciais de memória,

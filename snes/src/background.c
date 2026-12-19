@@ -34,6 +34,7 @@ u8 native_bg_native_mode;
 static s16 camera_x,camera_y,last_x=-100,last_y=-100;
 static s16 star_x,star_y;
 static bool enabled=TRUE,stars_on=TRUE,home_mode,stage_map;
+static bool rebuild_hidden;             /* stage plane off until the new tiles land */
 static const BgFrames *frames;
 static u16 frame_shown;
 extern s16 native_zone_scan_x,native_zone_scan_y;
@@ -55,6 +56,7 @@ extern u16 native_bg_arg_x0,native_bg_arg_y0,native_bg_arg_lx,native_bg_arg_ly,n
 extern void native_bg_render_fast(void);
 extern u16 native_bg_find_zone(u16 x,u16 y,u16 current);
 extern u16 native_bg_next_slot;
+extern u16 queue_count;                 /* native.c: DMA descriptors still queued */
 
 u16 native_bg_entry_slow(s16 x,s16 y)
 {
@@ -109,6 +111,13 @@ static void render(void)
     u16 e,meta;
     if(last_y!=y0 && last_y!=y0-1 && last_y!=y0+1) full=TRUE;
     stamp++;
+    if(full) {
+        /* The old nametable references the slots the rebuild is about to
+         * overwrite. Hide the plane for the few frames the tile batch takes,
+         * then show it again once the queue has drained. */
+        rebuild_hidden=TRUE;
+        bgSetDisable(1);
+    }
     if(!frames && !variant && !native_bg_frame_fallback) {
         native_bg_arg_x0=(u16)x0; native_bg_arg_y0=(u16)y0;
         native_bg_arg_lx=(u16)last_x; native_bg_arg_ly=(u16)last_y;
@@ -152,7 +161,7 @@ void bg_set_zone(u16 z)
     last_x=-100; last_y=-100;
 }
 void bg_set_camera(s16 x,s16 y) { camera_x=x; camera_y=y; }
-void bg_enable(bool on) { enabled=on; last_x=-100; }
+void bg_enable(bool on) { enabled=on; last_x=-100; if(on) { rebuild_hidden=FALSE; bgSetEnable(1); } }
 void bg_set_home(bool on) { if(home_mode==on) return; home_mode=on; if(zone_id<ZONE_COUNT) bg_set_zone(zone_id); }
 bool bg_is_home(void) { return home_mode; }
 bool bg_is_enabled(void) { return enabled; }
@@ -187,6 +196,7 @@ void bg_update(void)
 {
     u16 z; s16 x,y;
     if(!enabled) return;
+    if(rebuild_hidden && queue_count==0) { rebuild_hidden=FALSE; bgSetEnable(1); }
     if(wheel) {
         if(wheel_shown!=frame_shown) {
             const u16 *image=wheel->maps+frame_shown*1024;

@@ -34,12 +34,19 @@ static s16 scaled(s16 v,u16 layer)
 static void columns(s16 y,bool force)
 {
     u16 d; bool changed=force;
-    for(d=0;d<4;d++) { par_lx[d]=(scaled(y,d)+yoff[d])&255; if(par_lx[d]!=last_columns[d]) changed=TRUE; }
+    /* native_par_columns indexes native_star_phases with bits 2-6 of each
+     * layer offset; bits 0-1 do not select a different nametable entry. Only
+     * rebuilding (and DMAing) the 2 KiB map when those bits change cuts the
+     * column-leg map transfers by about 4x without changing any pixels. */
+    for(d=0;d<4;d++) {
+        par_lx[d]=(scaled(y,d)+yoff[d])&255;
+        if((par_lx[d]&0x7c)!=(last_columns[d]&0x7c)) changed=TRUE;
+    }
     if(!changed) return;
     /* Only the 32 visible tile columns are needed. The MD view is cropped
      * by 32 pixels, so the first source column is 4 (depth column 2). */
     native_par_columns(force);
-    for(d=0;d<4;d++) last_columns[d]=par_lx[d];
+    for(d=0;d<4;d++) last_columns[d]=par_lx[d]&0x7c;
 }
 static void rows(s16 x,s16 y)
 {

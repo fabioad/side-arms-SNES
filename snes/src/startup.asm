@@ -5795,7 +5795,11 @@ native_par_fast_loop:
     tax
     lda.l par_lx,x
     sta.b tcc__r2
-    cmp.l par_last_columns,x
+    and #$007c             ; only bits 2-6 select a star phase
+    sta.b tcc__r3
+    lda.l par_last_columns,x
+    and #$007c
+    cmp.b tcc__r3
     bne native_par_fast_changed
     lda.b tcc__r0
     bne native_par_fast_changed
@@ -8425,6 +8429,9 @@ native_bg_render_fast:
     brl native_bg_render_do_full
 +
     ; partial update: new column first, then new row (skip shared corner).
+    lda.l bg_partial_updates   ; keep the C counter valid for the fast path too
+    inc a
+    sta.l bg_partial_updates
     lda.l native_bg_arg_x0
     cmp.l native_bg_arg_lx
     beq native_bg_render_partial_row

@@ -24,7 +24,8 @@ for case in range(1200):
         if d>age:victim=i;age=d
     expected=[keys.index(query) if query in keys else 65535,victim]
     for fn in range(2):
-        p.restore(fn);r.ram[0x1ff00:0x1ff02]=le(query);r.write('native_spr_stamp',stamp)
+        p.restore(fn);r.write('par_map_register',0x51)   # stage mode: all 24 big slots
+        r.ram[0x1ff00:0x1ff02]=le(query);r.write('native_spr_stamp',stamp)
         for i in range(24):r.write('native_big_keys',keys[i],2,i*2);r.write('native_big_used',used[i],2,i*2)
         p.run();actual=int.from_bytes(bytes(r.ram[0x1ff04:0x1ff06]),'little')
         assert actual==expected[fn],(case,fn,actual,expected[fn])

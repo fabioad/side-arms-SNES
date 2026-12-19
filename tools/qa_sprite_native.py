@@ -20,6 +20,7 @@ for case in range(1200):
     attr=tile|(pal<<9)|0x3000;outputs=[]
     for slow in range(2):
         p.restore(big*2+slow)
+        r.write('par_map_register',0x51)   # stage mode: all 24 big slots are usable
         r.ram[0x1ff40:0x1ff48]=le(code)+bytes([col])+le(x&65535)+le(y&65535)+bytes([flags])
         r.write('native_spr_count',count);r.write('native_spr_stamp',stamp);r.write('spr_dbg_dropped',0,4)
         a=r.addr('oamMemory')&0x1ffff;r.ram[a:a+544]=bytes(544)

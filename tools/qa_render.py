@@ -31,6 +31,9 @@ r.write('players',144,2,r.layout['x']);r.write('players',32,2,r.layout['y'])
 r.write('players',0,1,r.layout['invuln']+1)
 r.write('dbg_warp',0x102);r.write('players',255,1,r.layout['invuln']);r.write('players',9,1,r.layout['lives']);r.logic(200)
 obj=check_obj_cache(r);bg=check_bg_cache(r);r.capture('vram-section-02')
+# The boss warp holds the camera. Move to section 2's scrolling leg to
+# exercise the incremental column/row path.
+r.write('dbg_warp',0x002);r.logic(300)
 before=r.read('bg_partial_updates')
 r.logic(200)
 bg_scrolled=check_bg_cache(r)

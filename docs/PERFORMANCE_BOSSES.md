@@ -1,7 +1,7 @@
 # Chefes grandes e meta de 30 atualizações/s
 
 ROM validada: `snes/sidearms_md_snes.sfc`.
-SHA-256: `db4ffc5c5eaa3449e45eb139bdc248de79c0b1c0d2a6e4a43500faa02e20ec7a`.
+SHA-256: `38217e0fc3dde86f74400162554c611a6341a57c1645d5636d196422b1824f26`.
 
 ## Correção das pausas
 
@@ -30,18 +30,18 @@ warps e invulnerabilidade de QA; os chefes permanecem ativos, sem auto-hit
 nos ensaios de desempenho. O disparo repetido alterna o botão a cada dois
 ticks lógicos para gerar novos tiros.
 
-- Roda Home, seção 2, 6.000 quadros: **13,34 → 42,78 atualizações/s**.
+- Roda Home, seção 2, 6.000 quadros: **13,34 → 54,54 atualizações/s**.
   Nenhuma pausa recorrente de 34 quadros; uma carga inicial de 11 quadros.
-- Roda Home, seção 8, 6.000 quadros: **37,10/s**, maior intervalo de 5 quadros.
-- Chefe final, disparos repetidos, 6.000 quadros: **30,70/s**,
+- Roda Home, seção 8, 6.000 quadros: **59,16/s**, maior intervalo de 5 quadros.
+- Chefe final, disparos repetidos, 6.000 quadros: **59,48/s**,
   maior intervalo de 3 quadros, chefe ainda ativo ao final.
 - Home com parallax, seções 1/3/5/6, 1.500 quadros por seção:
-  **47,12 / 46,12 / 38,68 / 30,08/s**.
+  **59,76 / 58,80 / 56,76 / 56,80/s**.
 - Home com parallax desligado pelo menu, mesmas seções:
-  **32,48/s ou mais**.
+  **59,60/s ou mais**.
 - Treze entradas de seção/chefe, 650 ticks por caso:
-  **38,69–48,69/s**, total de 11.255 quadros para 8.450 ticks.
-- Referência Arcade, primeira seção, 3.000 quadros: **51,04/s**.
+  **52,85–59,54/s**, total de 8.989 quadros para 8.450 ticks.
+- Referência Arcade, primeira seção, 3.000 quadros: **59,98/s**.
 - Menu: **48/s**. Intro: **58,52/s**, preservando suas 15 imagens.
 
 Essas amostras apresentaram zero DMA tardio e zero overflow. Os ensaios Home

@@ -45,20 +45,24 @@ static void load_effects(bool intro,u16 module_bytes)
 {
     u16 j;
     extra_fx=EXTRA_NONE;
+    /* spcLoadEffect itself waits for the SPC to consume every word, and the
+     * next call syncs on spc_v before sending its command. The old
+     * WaitForVBlank() after each effect only added 8-10 frozen frames per
+     * module change. */
     if(intro) {
-        for(j=0;j<3;j++) { audio_step=0x200+j;spcLoadEffect(j);WaitForVBlank(); }
-        for(j=4;j<6;j++) { audio_step=0x200+j;spcLoadEffect(j);WaitForVBlank(); }
-        audio_step=0x207;spcLoadEffect(7);WaitForVBlank();
-        audio_step=0x206;spcLoadEffect(6);WaitForVBlank();
-        audio_step=0x208;spcLoadEffect(8);WaitForVBlank();
-        audio_step=0x20a;spcLoadEffect(10);WaitForVBlank();
+        for(j=0;j<3;j++) { audio_step=0x200+j;spcLoadEffect(j); }
+        for(j=4;j<6;j++) { audio_step=0x200+j;spcLoadEffect(j); }
+        audio_step=0x207;spcLoadEffect(7);
+        audio_step=0x206;spcLoadEffect(6);
+        audio_step=0x208;spcLoadEffect(8);
+        audio_step=0x20a;spcLoadEffect(10);
         extra_fx=EXTRA_INTRO;
     } else {
-        for(j=0;j<6;j++) { audio_step=0x200+j;spcLoadEffect(j);WaitForVBlank(); }
-        audio_step=0x207;spcLoadEffect(7);WaitForVBlank();
+        for(j=0;j<6;j++) { audio_step=0x200+j;spcLoadEffect(j); }
+        audio_step=0x207;spcLoadEffect(7);
         if(module_bytes<=NATIVE_MUSIC_LIMIT-NATIVE_EFFECT_BYTES-NATIVE_CONTINUE_BYTES-NATIVE_RESPAWN_BYTES) {
-            audio_step=0x209;spcLoadEffect(9);WaitForVBlank();
-            audio_step=0x20a;spcLoadEffect(10);WaitForVBlank();
+            audio_step=0x209;spcLoadEffect(9);
+            audio_step=0x20a;spcLoadEffect(10);
             extra_fx=EXTRA_GAME;
         }
     }
