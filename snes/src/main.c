@@ -16,7 +16,7 @@ int main(void)
     for(;;) {
         native_phase=0; input_update(); native_phase=1; game_update();
         native_phase=2; game_draw(); native_phase=3; video_frame(); native_prepare_flush();
-        native_phase=4; native_wait_vblank(); native_phase=5; native_flush();
+        native_phase=4; native_wait_vblank(); video_vblank_guard(); native_phase=5; native_flush(); video_vblank_guard();
         native_phase=6; native_audio_frame(); frame_counter++;
     }
     return 0;

@@ -1678,6 +1678,9 @@ native_bg_find_zone:
     lda.b tcc__r5
     cmp.b tcc__r0
     bcc native_fz_scan
+    ldy #0
+    lda [tcc__r1],y
+    sta.b tcc__r0
     ldy #4
     lda [tcc__r1],y
     clc

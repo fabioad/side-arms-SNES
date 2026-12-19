@@ -136,12 +136,15 @@ Os arrays menores são posicionados integralmente dentro de um banco.
 
 O cenário agora transfere apenas as bordas novas quando a câmera avança um
 metatile, mantendo a reconstrução integral para mudanças de zona ou saltos.
-Numa reconstrução integral o plano do cenário é desligado até o mapa e os
-metatiles novos chegarem ao VBlank, em vez de manter o mapa antigo sobre tiles
-parcialmente substituídos; o mesmo intervalo cobre a troca de módulo musical,
-então a transição mostra o campo de estrelas em vez de lixo gráfico. A entrada
-de cada seção também seleciona a primeira zona da própria seção, evitando que
-um retângulo sobreposto da seção anterior imponha sua paleta ao novo cenário.
+Numa reconstrução integral o plano do cenário é desligado no VBlank antes do
+DMA dos tiles e do mapa novos e religado no VBlank assim que a fila termina,
+evitando tanto o mapa antigo sobre tiles substituídos quanto o corte no meio
+do quadro; o cenário novo já aparece enquanto o módulo musical termina de
+carregar. A varredura de zona também corrigiu o limite direito do caminho
+rápido, que usava a origem Y no lugar da origem X e mantinha a zona anterior
+nas pernas verticais das seções 3 e 6. A entrada de cada seção seleciona a
+primeira zona da própria seção, evitando que um retângulo sobreposto da seção
+anterior imponha sua paleta ao novo cenário.
 O cache de sprites pequenos indexa diretamente código e cor em WRAM e o OAM
 usa uma tabela de máscaras em vez de deslocamentos variáveis. A colisão de
 projéteis usa limites diretos. A carga do módulo musical ainda bloqueia o laço

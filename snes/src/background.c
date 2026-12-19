@@ -34,7 +34,8 @@ u8 native_bg_native_mode;
 static s16 camera_x,camera_y,last_x=-100,last_y=-100;
 static s16 star_x,star_y;
 static bool enabled=TRUE,stars_on=TRUE,home_mode,stage_map;
-static bool rebuild_hidden;             /* stage plane off until the new tiles land */
+static bool rebuild_hidden;             /* full rebuild pending; hide/show in VBlank */
+static bool rebuild_plane_off;          /* stage plane actually hidden in REG_TM */
 static const BgFrames *frames;
 static u16 frame_shown;
 extern s16 native_zone_scan_x,native_zone_scan_y;
@@ -113,10 +114,10 @@ static void render(void)
     stamp++;
     if(full) {
         /* The old nametable references the slots the rebuild is about to
-         * overwrite. Hide the plane for the few frames the tile batch takes,
-         * then show it again once the queue has drained. */
+         * overwrite. Hide the plane for the few frames the tile batch takes;
+         * video_vblank_guard() flips REG_TM only during VBlank so no frame
+         * is torn at the cut. */
         rebuild_hidden=TRUE;
-        bgSetDisable(1);
     }
     if(!frames && !variant && !native_bg_frame_fallback) {
         native_bg_arg_x0=(u16)x0; native_bg_arg_y0=(u16)y0;
@@ -161,7 +162,7 @@ void bg_set_zone(u16 z)
     last_x=-100; last_y=-100;
 }
 void bg_set_camera(s16 x,s16 y) { camera_x=x; camera_y=y; }
-void bg_enable(bool on) { enabled=on; last_x=-100; if(on) { rebuild_hidden=FALSE; bgSetEnable(1); } }
+void bg_enable(bool on) { enabled=on; last_x=-100; rebuild_hidden=FALSE; rebuild_plane_off=FALSE; if(on) bgSetEnable(1); }
 void bg_set_home(bool on) { if(home_mode==on) return; home_mode=on; if(zone_id<ZONE_COUNT) bg_set_zone(zone_id); }
 bool bg_is_home(void) { return home_mode; }
 bool bg_is_enabled(void) { return enabled; }
@@ -196,7 +197,6 @@ void bg_update(void)
 {
     u16 z; s16 x,y;
     if(!enabled) return;
-    if(rebuild_hidden && queue_count==0) { rebuild_hidden=FALSE; bgSetEnable(1); }
     if(wheel) {
         if(wheel_shown!=frame_shown) {
             const u16 *image=wheel->maps+frame_shown*1024;
@@ -240,6 +240,23 @@ void video_set_layers(bool bg,bool stars)
 }
 void video_stars_step(s16 x,s16 y) { star_x+=x; star_y+=y; }
 void video_set_parallax(bool on) { bg_set_home(on); }
+/* Called in VBlank before native_flush() to hide the stage plane, and again
+ * after the flush to re-show it as soon as the tile/map queue has landed.
+ * Doing these register writes from render()/bg_update() split the frame. */
+void video_vblank_guard(void)
+{
+    if(!rebuild_hidden) return;
+    if(rebuild_plane_off) {
+        if(queue_count==0) {
+            rebuild_plane_off=FALSE;
+            rebuild_hidden=FALSE;
+            bgSetEnable(1);
+        }
+    } else if(queue_count) {
+        rebuild_plane_off=TRUE;
+        bgSetDisable(1);
+    }
+}
 void video_frame(void)
 {
     bg_update();

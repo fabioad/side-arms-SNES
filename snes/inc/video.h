@@ -39,6 +39,7 @@ void video_set_camera(s16 cam_x, s16 cam_y);    /* world pixel at screen top-lef
 void video_set_layers(bool bg, bool stars);
 void video_stars_step(s16 dx, s16 dy);          /* arcade star counter step (docs/re/levels.md §3) */
 void video_frame(void);                         /* push scroll / plane updates */
+void video_vblank_guard(void);                  /* VBlank-safe stage plane hide/show around full rebuilds */
 /* Home parallax (docs/parallax.md): multi-depth stars, far layers, BG bands. Set from the
  * settings (Home mode + PARALLAX ON); active while the stage view (BG + stars) is on. */
 void video_set_parallax(bool on);
